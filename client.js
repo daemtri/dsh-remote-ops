@@ -98,6 +98,9 @@ window.__ModuleLoader__.load({
       "No operations yet": "还没有操作流记录",
       "Operations made by the agent through the Remote Ops tools appear here.": "智能体通过 Remote Ops 工具执行的操作会显示在这里。",
       "Clear finished": "清除已结束",
+      "Export audit": "导出审计",
+      "Audit exported.": "审计已导出。",
+      "Audit: {count} persisted": "审计：已持久化 {count} 条",
       "No audit entries yet": "还没有审计记录",
       "Clear audit": "清空审计",
       "Clear audit?": "清空审计记录？",
@@ -389,7 +392,9 @@ window.__ModuleLoader__.load({
       ".dro-stream-detail{margin-top:6px;padding:7px 0 2px 15px;border-top:1px dashed color-mix(in srgb,var(--dsw-alias-border-l1) 75%,transparent);}",
       ".dro-stream-detail .dro-detail-label{margin-top:6px;font-size:10.5px;}",
       ".dro-stream-detail .dro-pre{margin-top:4px;padding:7px 8px;font-size:10.5px;line-height:1.55;max-height:240px;}",
-      ".dro-stream-foot{display:flex;justify-content:flex-end;align-items:center;padding:5px 10px 6px;border-top:1px solid var(--dsw-alias-border-l1);}",
+      ".dro-stream-foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:7px 2px 0;}",
+      ".dro-stream-foot-note{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-secondary);}",
+      ".dro-stream-foot-links{margin-left:auto;display:inline-flex;align-items:center;flex-wrap:wrap;gap:10px;}",
       ".dro-approval{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 55%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 6%,var(--dsw-alias-bg-layer-1));padding:15px 16px;margin-bottom:12px;}",
       ".dro-approval-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650;line-height:1.5;color:var(--dsw-alias-state-warn-primary);}",
       ".dro-approval-sub{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);margin-top:4px;}",
@@ -1335,7 +1340,11 @@ window.__ModuleLoader__.load({
       const snapshot = props.snapshot || {};
       const operations = Array.isArray(snapshot.operations) ? snapshot.operations : [];
       const pending = Array.isArray(snapshot.pendingApprovals) ? snapshot.pendingApprovals : [];
+      const audit = Array.isArray(snapshot.audit) ? snapshot.audit : [];
       const [clearing, setClearing] = React.useState(false);
+      const [confirming, setConfirming] = React.useState(false);
+      const [clearingAudit, setClearingAudit] = React.useState(false);
+      const [auditError, setAuditError] = React.useState("");
       const finishedCount = operations.filter((op) => Number(op.finishedAt) > 0).length;
 
       async function clearFinished() {
@@ -1349,6 +1358,49 @@ window.__ModuleLoader__.load({
         } else flash("error", res.error || t("Request failed"));
       }
 
+      async function clearAudit() {
+        if (clearingAudit) return;
+        setClearingAudit(true);
+        setAuditError("");
+        const res = await api("clearAudit");
+        setClearingAudit(false);
+        if (res.ok) {
+          if (res.state) acceptState(res.state);
+          setConfirming(false);
+          flash("success", t("Audit cleared."));
+        } else {
+          setAuditError(res.error || t("Request failed"));
+        }
+      }
+
+      function exportAudit() {
+        if (!audit.length) return;
+        const payload = {
+          exportedAt: new Date().toISOString(),
+          source: "dsh-remote-ops",
+          count: audit.length,
+          entries: audit,
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = "dsh-remote-ops-audit-" + stamp + ".json";
+        anchor.style.display = "none";
+        try {
+          anchor.click();
+          flash("success", t("Audit exported."));
+        } catch (error) {
+          flash("error", String((error && error.message) || error));
+        } finally {
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+      }
+
+      const hasFooter = finishedCount > 0 || audit.length > 0;
+      const showEmpty = operations.length === 0 && pending.length === 0;
+
       return h(
         "div",
         null,
@@ -1359,131 +1411,46 @@ window.__ModuleLoader__.load({
               ...pending.map((entry) => h(ApprovalCard, { key: entry.id, entry, t, lang: props.lang }))
             )
           : null,
-        operations.length === 0 && pending.length === 0
+        showEmpty
           ? h(EmptyState, { icon: "clock", title: t("No operations yet"), description: t("Operations made by the agent through the Remote Ops tools appear here.") })
-          : operations.length === 0
-            ? null
-            : h(
+          : operations.length > 0
+            ? h(
                 "div",
-                null,
-                h(
-                  "div",
-                  { className: "dro-stream", role: "list", "aria-label": t("Operations") },
-                  ...operations.map((op) => h(OperationRow, { key: op.id, op, t, lang: props.lang }))
-                ),
+                { className: "dro-stream", role: "list", "aria-label": t("Operations") },
+                ...operations.map((op) => h(OperationRow, { key: op.id, op, t, lang: props.lang }))
+              )
+            : null,
+        hasFooter
+          ? h(
+              "div",
+              { className: "dro-stream-foot" },
+              h("span", { className: "dro-stream-foot-note" }, audit.length > 0 ? t("Audit: {count} persisted", { count: audit.length }) : ""),
+              h(
+                "span",
+                { className: "dro-stream-foot-links" },
                 finishedCount > 0
+                  ? h("button", { type: "button", className: "dro-link-btn", onClick: clearFinished, disabled: clearing }, t("Clear finished"))
+                  : null,
+                audit.length > 0
+                  ? h("button", { type: "button", className: "dro-link-btn", onClick: exportAudit }, t("Export audit"))
+                  : null,
+                audit.length > 0
                   ? h(
-                      "div",
-                      { className: "dro-stream-foot" },
-                      h(
-                        "button",
-                        { type: "button", className: "dro-link-btn", onClick: clearFinished, disabled: clearing },
-                        t("Clear finished")
-                      )
+                      "button",
+                      {
+                        type: "button",
+                        className: "dro-link-btn danger",
+                        onClick: () => {
+                          setAuditError("");
+                          setConfirming(true);
+                        },
+                      },
+                      t("Clear audit")
                     )
                   : null
               )
-      );
-    }
-
-    function AuditView(props) {
-      const t = props.t;
-      const snapshot = props.snapshot || {};
-      const audit = Array.isArray(snapshot.audit) ? snapshot.audit : [];
-      const [search, setSearch] = React.useState("");
-      const [writesOnly, setWritesOnly] = React.useState(false);
-      const [confirming, setConfirming] = React.useState(false);
-      const [clearing, setClearing] = React.useState(false);
-      const [clearError, setClearError] = React.useState("");
-      const query = search.trim().toLowerCase();
-      const filtered = audit
-        .slice()
-        .reverse()
-        .filter((entry) => {
-          if (writesOnly && !entry.write) return false;
-          if (!query) return true;
-          return [entry.connectionName, entry.summary, entry.tool, entry.kind, entry.status, entry.outputSummary, entry.error]
-            .filter(Boolean)
-            .join(" ")
-            .toLowerCase()
-            .includes(query);
-        });
-
-      async function clearAudit() {
-        if (clearing) return;
-        setClearing(true);
-        setClearError("");
-        const res = await api("clearAudit");
-        setClearing(false);
-        if (res.ok) {
-          if (res.state) acceptState(res.state);
-          setConfirming(false);
-          flash("success", t("Audit cleared."));
-        } else {
-          setClearError(res.error || t("Request failed"));
-        }
-      }
-
-      return h(
-        "div",
-        null,
-        h(
-          "div",
-          { className: "dro-toolbar" },
-          h(
-            "div",
-            { className: "dro-search" },
-            h(Icon, { name: "search", size: 15, className: "dro-icon" }),
-            h("input", { className: "dro-input", type: "search", value: search, placeholder: t("Search audit…"), "aria-label": t("Search audit…"), onChange: (event) => setSearch(event.target.value) })
-          ),
-          h(
-            "label",
-            { className: "dro-check", style: { flex: "0 0 auto", padding: "0 4px" } },
-            h("input", { type: "checkbox", checked: writesOnly, onChange: (event) => setWritesOnly(event.target.checked) }),
-            h("span", null, t("Writes only (audit)"))
-          ),
-          h("button", { type: "button", className: "dro-btn sm danger", onClick: () => { setClearError(""); setConfirming(true); }, disabled: audit.length === 0 }, h(Icon, { name: "trash", size: 14 }), t("Clear audit"))
-        ),
-        audit.length === 0
-          ? h(EmptyState, { icon: "shield", title: t("No audit entries yet"), description: t("{count} entries", { count: 0 }) })
-          : filtered.length === 0
-            ? h(EmptyState, { icon: "search", title: t("No audit entries match these filters."), description: "" })
-            : h(
-                "div",
-                { className: "dro-list" },
-                ...filtered.map((entry) => {
-                  const info = statusInfo(entry.status, t);
-                  return h(
-                    "div",
-                    { key: entry.id, className: "dro-card dro-op" },
-                    h(
-                      "div",
-                      { className: "dro-op-head" },
-                      h("span", { className: "dro-dot " + info.tone, "aria-hidden": true }),
-                      h(
-                        "div",
-                        { className: "dro-op-main" },
-                        h("div", { className: "dro-op-summary" }, entry.summary),
-                        h(
-                          "div",
-                          { className: "dro-op-meta" },
-                          h("span", null, entry.connectionName || entry.connectionId),
-                          h("span", null, kindLabel(entry.kind)),
-                          h("span", null, info.label),
-                          h("span", null, formatTime(entry.ts, props.lang)),
-                          h("span", null, formatDuration(entry.durationMs)),
-                          entry.approvalSource ? h("span", null, t("Approval: {source}", { source: entry.approvalSource === "ai" ? t("auto") : entry.approvalSource === "human" ? t("human") : t("policy") })) : null
-                        )
-                      )
-                    ),
-                    entry.error ? h("div", { className: "dro-notice error", style: { marginTop: 9, marginBottom: 0 } }, h(Icon, { name: "warning", size: 15 }), h("div", { className: "dro-notice-main" }, entry.error)) : null,
-                    entry.approvalReason ? h("div", { className: "dro-detail-label" }, t("Approval reason") + ": " + entry.approvalReason) : null,
-                    entry.outputSummary
-                      ? h("details", { className: "dro-details" }, h("summary", null, t("View details")), h("div", { className: "dro-detail-label" }, t("Output summary")), h("pre", { className: "dro-pre" }, entry.outputSummary))
-                      : null
-                  );
-                })
-              ),
+            )
+          : null,
         confirming
           ? h(
               Modal,
@@ -1491,18 +1458,18 @@ window.__ModuleLoader__.load({
                 title: t("Clear audit?"),
                 t,
                 small: true,
-                busy: clearing,
+                busy: clearingAudit,
                 closeOnBackdrop: false,
                 onClose: () => setConfirming(false),
                 footer: [
                   h("span", { key: "spacer", className: "dro-spacer" }),
-                  h("button", { key: "cancel", type: "button", className: "dro-btn ghost", onClick: () => setConfirming(false), disabled: clearing }, t("Cancel")),
-                  h("button", { key: "clear", type: "button", className: "dro-btn danger", onClick: clearAudit, disabled: clearing }, clearing ? t("Saving…") : t("Clear audit")),
+                  h("button", { key: "cancel", type: "button", className: "dro-btn ghost", onClick: () => setConfirming(false), disabled: clearingAudit }, t("Cancel")),
+                  h("button", { key: "clear", type: "button", className: "dro-btn danger", onClick: clearAudit, disabled: clearingAudit }, clearingAudit ? t("Saving…") : t("Clear audit")),
                 ],
               },
               h("p", { style: { margin: 0, fontSize: 13, lineHeight: 1.65 } }, t("This removes all saved audit entries. This cannot be undone.")),
-              clearError
-                ? h("div", { className: "dro-notice error", style: { marginTop: 12, marginBottom: 0 }, role: "alert" }, h(Icon, { name: "warning", size: 15 }), h("div", { className: "dro-notice-main" }, clearError))
+              auditError
+                ? h("div", { className: "dro-notice error", style: { marginTop: 12, marginBottom: 0 }, role: "alert" }, h(Icon, { name: "warning", size: 15 }), h("div", { className: "dro-notice-main" }, auditError))
                 : null
             )
           : null
@@ -1689,7 +1656,6 @@ window.__ModuleLoader__.load({
       const pendingCount = snapshot && Array.isArray(snapshot.pendingApprovals) ? snapshot.pendingApprovals.length : 0;
       const operations = snapshot && Array.isArray(snapshot.operations) ? snapshot.operations : [];
       const connections = snapshot && Array.isArray(snapshot.connections) ? snapshot.connections : [];
-      const audit = snapshot && Array.isArray(snapshot.audit) ? snapshot.audit : [];
       const [tab, setTab] = React.useState("operations");
       const [settingsOpen, setSettingsOpen] = React.useState(false);
       const [refreshing, setRefreshing] = React.useState(false);
@@ -1703,7 +1669,6 @@ window.__ModuleLoader__.load({
 
       const tabs = [
         { id: "operations", label: t("Operations"), count: operations.length, warn: pendingCount },
-        { id: "audit", label: t("Audit"), count: audit.length },
         { id: "connections", label: t("Connections"), count: connections.length },
       ];
 
@@ -1730,8 +1695,7 @@ window.__ModuleLoader__.load({
           ? h("div", { className: "dro-notice error", role: "alert" }, h(Icon, { name: "warning", size: 16 }), h("div", { className: "dro-notice-main" }, t("The host panel did not respond. Retry in a moment.") + (ui.error ? " (" + ui.error + ")" : "")))
           : h("div", { className: "dro-card dro-empty" }, h("div", { className: "dro-spinner", "aria-hidden": true }), t("Loading…"));
       } else if (tab === "connections") body = h(ConnectionsView, { snapshot, t, lang: ui.lang });
-      else if (tab === "operations") body = h(OperationsView, { snapshot, t, lang: ui.lang });
-      else body = h(AuditView, { snapshot, t, lang: ui.lang });
+      else body = h(OperationsView, { snapshot, t, lang: ui.lang });
 
       return h(
         "div",
