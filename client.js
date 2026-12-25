@@ -103,6 +103,12 @@ window.__ModuleLoader__.load({
       "Audit: {count} persisted": "审计：已持久化 {count} 条",
       "No audit entries yet": "还没有审计记录",
       "Clear audit": "清空审计",
+      "Copy options": "复制选项",
+      "Copy command": "复制命令",
+      "Copy output": "复制输出",
+      "Command copied.": "命令已复制。",
+      "Output copied.": "输出已复制。",
+      "Copy failed": "复制失败",
       "Clear audit?": "清空审计记录？",
       "This removes all saved audit entries. This cannot be undone.": "这会删除全部已保存的审计记录，且无法恢复。",
       "Search audit…": "搜索审计记录…",
@@ -370,7 +376,9 @@ window.__ModuleLoader__.load({
       ".dro-details summary:hover{color:var(--dsw-alias-label-primary);}",
       ".dro-detail-label{font-size:11px;font-weight:600;letter-spacing:.03em;color:var(--dsw-alias-label-secondary);margin:10px 0 0;}",
       ".dro-stream{overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 78%,transparent);}",
-      ".dro-stream-row{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 70%,transparent);}",
+      ".dro-stream-row{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 70%,transparent);cursor:pointer;transition:background .12s ease;}",
+      ".dro-stream-row:hover{background:color-mix(in srgb,var(--dsw-alias-label-primary) 4%,transparent);}",
+      ".dro-stream-row.expanded{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 4%,transparent);}",
       ".dro-stream-row:last-child{border-bottom:0;}",
       ".dro-stream-line{display:flex;align-items:center;gap:7px;min-width:0;}",
       ".dro-stream-line .dro-dot{margin-top:0;}",
@@ -395,6 +403,10 @@ window.__ModuleLoader__.load({
       ".dro-stream-foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:7px 2px 0;}",
       ".dro-stream-foot-note{font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-secondary);}",
       ".dro-stream-foot-links{margin-left:auto;display:inline-flex;align-items:center;flex-wrap:wrap;gap:10px;}",
+      ".dro-context-menu{position:fixed;z-index:10060;min-width:156px;padding:4px;box-sizing:border-box;border-radius:9px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-overlay);box-shadow:0 12px 32px color-mix(in srgb,var(--dsw-alias-label-primary) 20%,transparent);}",
+      ".dro-context-item{appearance:none;display:flex;align-items:center;width:100%;padding:6px 9px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.45;text-align:left;cursor:pointer;white-space:nowrap;}",
+      ".dro-context-item:hover:not(:disabled),.dro-context-item:focus-visible{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);outline:none;}",
+      ".dro-context-item:disabled{opacity:.42;cursor:default;}",
       ".dro-approval{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 55%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 6%,var(--dsw-alias-bg-layer-1));padding:15px 16px;margin-bottom:12px;}",
       ".dro-approval-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650;line-height:1.5;color:var(--dsw-alias-state-warn-primary);}",
       ".dro-approval-sub{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);margin-top:4px;}",
@@ -561,6 +573,42 @@ window.__ModuleLoader__.load({
       if (value < 1000) return Math.round(value) + " ms";
       if (value < 10000) return (value / 1000).toFixed(1) + " s";
       return Math.round(value / 1000) + " s";
+    }
+
+    function operationOutputText(op) {
+      const parts = [];
+      if (op && op.stdout) parts.push(String(op.stdout));
+      if (op && op.stderr) parts.push(String(op.stderr));
+      if (op && op.error) parts.push(String(op.error));
+      return parts.join("\n");
+    }
+
+    async function copyClipboardText(text, host) {
+      const value = String(text ?? "");
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          await navigator.clipboard.writeText(value);
+          return;
+        }
+      } catch {
+        // Fall through to the selection-based copy path.
+      }
+      const area = document.createElement("textarea");
+      area.value = value;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      area.style.top = "0";
+      const parent = host || document.body;
+      parent.appendChild(area);
+      try {
+        area.focus();
+        area.select();
+        const copied = typeof document.execCommand === "function" ? document.execCommand("copy") : false;
+        if (!copied) throw new Error("clipboard unavailable");
+      } finally {
+        area.remove();
+      }
     }
 
     function statusInfo(status, t) {
@@ -1250,10 +1298,14 @@ window.__ModuleLoader__.load({
       const t = props.t;
       const lang = props.lang;
       const op = props.op;
+      const rowRef = React.useRef(null);
+      const menuRef = React.useRef(null);
       const [busy, setBusy] = React.useState(false);
       const [expanded, setExpanded] = React.useState(false);
+      const [menu, setMenu] = React.useState(null);
       const info = statusInfo(op.status, t);
       const active = isActiveStatus(op.status);
+      const outputText = operationOutputText(op);
       const duration = op.startedAt ? Math.max(0, (op.finishedAt || Date.now()) - op.startedAt) : 0;
       const approvalSource = op.approvalSource
         ? t("Approval: {source}", {
@@ -1261,6 +1313,42 @@ window.__ModuleLoader__.load({
           })
         : "";
       const autoReview = op.autoReviewDecision ? t("Auto review") + ": " + reviewDecisionLabel(op.autoReviewDecision, t) : "";
+
+      React.useEffect(() => {
+        if (!menu) return undefined;
+        const close = () => setMenu(null);
+        const onKeyDown = (event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setMenu(null);
+          }
+        };
+        const onPointerDown = (event) => {
+          if (menuRef.current && menuRef.current.contains(event.target)) return;
+          setMenu(null);
+        };
+        document.addEventListener("keydown", onKeyDown, true);
+        document.addEventListener("pointerdown", onPointerDown, true);
+        document.addEventListener("scroll", close, true);
+        window.addEventListener("blur", close);
+        window.addEventListener("resize", close);
+        const first = menuRef.current && menuRef.current.querySelector("button:not(:disabled)");
+        if (first) {
+          try {
+            first.focus();
+          } catch {
+            // ignore focus failure
+          }
+        }
+        return () => {
+          document.removeEventListener("keydown", onKeyDown, true);
+          document.removeEventListener("pointerdown", onPointerDown, true);
+          document.removeEventListener("scroll", close, true);
+          window.removeEventListener("blur", close);
+          window.removeEventListener("resize", close);
+        };
+      }, [menu]);
 
       async function cancel() {
         if (busy) return;
@@ -1273,63 +1361,172 @@ window.__ModuleLoader__.load({
         } else flash("error", res.error || t("Request failed"));
       }
 
+      function toggleExpanded() {
+        setExpanded((value) => !value);
+      }
+
+      function handleRowClick(event) {
+        const target = event.target;
+        if (target && typeof target.closest === "function") {
+          if (target.closest("button, a, input, select, textarea")) return;
+          if (target.closest(".dro-stream-detail")) return;
+        }
+        try {
+          const selection = window.getSelection && window.getSelection();
+          if (selection && selection.toString()) return;
+        } catch {
+          // ignore selection API failures
+        }
+        toggleExpanded();
+        setMenu(null);
+      }
+
+      function handleContextMenu(event) {
+        event.preventDefault();
+        event.stopPropagation();
+        const menuWidth = 176;
+        const menuHeight = 92;
+        const x = Math.max(8, Math.min(Number(event.clientX) || 0, window.innerWidth - menuWidth - 8));
+        const y = Math.max(8, Math.min(Number(event.clientY) || 0, window.innerHeight - menuHeight - 8));
+        setMenu({ x, y });
+      }
+
+      async function copyValue(text, successKey) {
+        try {
+          await copyClipboardText(text, rowRef.current);
+          flash("success", t(successKey));
+        } catch (error) {
+          const detail = error && error.message ? ": " + String(error.message) : "";
+          flash("error", t("Copy failed") + detail);
+        } finally {
+          setMenu(null);
+        }
+      }
+
       return h(
-        "div",
-        { className: "dro-stream-row", role: "listitem" },
+        React.Fragment,
+        null,
         h(
           "div",
-          { className: "dro-stream-line" },
-          h("span", { className: "dro-dot " + info.tone, "aria-hidden": true }),
-          h("span", { className: "dro-stream-summary", title: op.summary }, op.summary),
+          {
+            ref: rowRef,
+            className: "dro-stream-row" + (expanded ? " expanded" : ""),
+            role: "listitem",
+            onClick: handleRowClick,
+            onContextMenu: handleContextMenu,
+          },
           h(
-            "span",
-            { className: "dro-stream-time", title: formatTime(op.finishedAt || op.ts, lang) },
-            formatCompactTime(op.finishedAt || op.ts, lang)
-          )
-        ),
-        h(
-          "div",
-          { className: "dro-stream-meta" },
-          h("span", { className: "dro-stream-status " + info.tone }, info.label),
-          h("span", null, op.connectionName || op.connectionId),
-          h("span", null, kindLabel(op.kind)),
-          op.startedAt ? h("span", null, formatDuration(duration)) : null,
-          approvalSource ? h("span", null, approvalSource) : null,
-          autoReview ? h("span", null, autoReview) : null,
-          h(
-            "span",
-            { className: "dro-stream-links" },
-            active && op.status !== "waiting_confirm"
-              ? h("button", { type: "button", className: "dro-link-btn danger", onClick: cancel, disabled: busy }, t("Cancel operation"))
-              : null,
+            "div",
+            { className: "dro-stream-line" },
+            h("span", { className: "dro-dot " + info.tone, "aria-hidden": true }),
+            h("span", { className: "dro-stream-summary", title: op.summary }, op.summary),
             h(
-              "button",
-              {
-                type: "button",
-                className: "dro-link-btn",
-                "aria-expanded": expanded ? "true" : "false",
-                onClick: () => setExpanded((value) => !value),
-              },
-              expanded ? t("Collapse details") : t("View details")
+              "span",
+              { className: "dro-stream-time", title: formatTime(op.finishedAt || op.ts, lang) },
+              formatCompactTime(op.finishedAt || op.ts, lang)
             )
-          )
+          ),
+          h(
+            "div",
+            { className: "dro-stream-meta" },
+            h("span", { className: "dro-stream-status " + info.tone }, info.label),
+            h("span", null, op.connectionName || op.connectionId),
+            h("span", null, kindLabel(op.kind)),
+            op.startedAt ? h("span", null, formatDuration(duration)) : null,
+            approvalSource ? h("span", null, approvalSource) : null,
+            autoReview ? h("span", null, autoReview) : null,
+            h(
+              "span",
+              { className: "dro-stream-links" },
+              active && op.status !== "waiting_confirm"
+                ? h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "dro-link-btn danger",
+                      onClick: (event) => {
+                        event.stopPropagation();
+                        cancel();
+                      },
+                      disabled: busy,
+                    },
+                    t("Cancel operation")
+                  )
+                : null,
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "dro-link-btn",
+                  "aria-expanded": expanded ? "true" : "false",
+                  onClick: (event) => {
+                    event.stopPropagation();
+                    toggleExpanded();
+                  },
+                },
+                expanded ? t("Collapse details") : t("View details")
+              )
+            )
+          ),
+          op.error && !expanded ? h("div", { className: "dro-stream-error", title: op.error }, op.error) : null,
+          expanded
+            ? h(
+                "div",
+                { className: "dro-stream-detail", onClick: (event) => event.stopPropagation() },
+                h("div", { className: "dro-detail-label" }, t("Command")),
+                h("pre", { className: "dro-pre" }, op.command || "—"),
+                op.stdout ? h("div", { className: "dro-detail-label" }, t("Output")) : null,
+                op.stdout ? h("pre", { className: "dro-pre" }, op.stdout) : null,
+                op.stderr ? h("div", { className: "dro-detail-label" }, t("Stderr")) : null,
+                op.stderr ? h("pre", { className: "dro-pre" }, op.stderr) : null,
+                op.error ? h("div", { className: "dro-detail-label" }, t("Error")) : null,
+                op.error ? h("pre", { className: "dro-pre" }, op.error) : null,
+                !op.stdout && !op.stderr && !op.error
+                  ? h("div", { className: "dro-hint", style: { marginTop: 6 } }, t("No output recorded."))
+                  : null
+              )
+            : null
         ),
-        op.error && !expanded ? h("div", { className: "dro-stream-error", title: op.error }, op.error) : null,
-        expanded
+        menu
           ? h(
               "div",
-              { className: "dro-stream-detail" },
-              h("div", { className: "dro-detail-label" }, t("Command")),
-              h("pre", { className: "dro-pre" }, op.command || "—"),
-              op.stdout ? h("div", { className: "dro-detail-label" }, t("Output")) : null,
-              op.stdout ? h("pre", { className: "dro-pre" }, op.stdout) : null,
-              op.stderr ? h("div", { className: "dro-detail-label" }, t("Stderr")) : null,
-              op.stderr ? h("pre", { className: "dro-pre" }, op.stderr) : null,
-              op.error ? h("div", { className: "dro-detail-label" }, t("Error")) : null,
-              op.error ? h("pre", { className: "dro-pre" }, op.error) : null,
-              !op.stdout && !op.stderr && !op.error
-                ? h("div", { className: "dro-hint", style: { marginTop: 6 } }, t("No output recorded."))
-                : null
+              {
+                ref: menuRef,
+                className: "dro-context-menu",
+                role: "menu",
+                "aria-label": t("Copy options"),
+                style: { left: menu.x, top: menu.y },
+                onClick: (event) => event.stopPropagation(),
+                onContextMenu: (event) => event.preventDefault(),
+              },
+              h(
+                "button",
+                {
+                  type: "button",
+                  role: "menuitem",
+                  className: "dro-context-item",
+                  disabled: !op.command,
+                  onClick: (event) => {
+                    event.stopPropagation();
+                    copyValue(op.command || "", "Command copied.");
+                  },
+                },
+                t("Copy command")
+              ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  role: "menuitem",
+                  className: "dro-context-item",
+                  disabled: !outputText,
+                  onClick: (event) => {
+                    event.stopPropagation();
+                    copyValue(outputText, "Output copied.");
+                  },
+                },
+                t("Copy output")
+              )
             )
           : null
       );
