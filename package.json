@@ -2,7 +2,6 @@
   "name": "dsh-remote-ops",
   "version": "0.1.0",
   "description": "Remote operations for DeepSeek Harness: SSH, MySQL, PostgreSQL, Redis and S3 with managed secrets, write approvals, audit and a native panel.",
-  "private": true,
   "type": "module",
   "license": "MIT",
   "author": "duanquanyong",
@@ -13,6 +12,20 @@
   "homepage": "https://github.com/daemtri/dsh-remote-ops#readme",
   "bugs": {
     "url": "https://github.com/daemtri/dsh-remote-ops/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "ssh",
+    "mysql",
+    "postgresql",
+    "redis",
+    "s3",
+    "remote-ops"
+  ],
+  "publishConfig": {
+    "access": "public"
   },
   "main": "./index.js",
   "exports": {
