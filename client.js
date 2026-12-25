@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
       "Remote Ops": "远程运维",
       "Manage remote connections and review every operation.": "管理远程连接，审阅每一次操作。",
       Connections: "连接",
-      Operations: "操作",
+      Operations: "操作流",
       Audit: "审计",
       Settings: "设置",
       Refresh: "刷新",
@@ -95,7 +95,7 @@ window.__ModuleLoader__.load({
       Deny: "拒绝",
       "Cancel operation": "取消操作",
       "No pending approvals.": "没有待确认的请求。",
-      "No operations yet": "还没有操作",
+      "No operations yet": "还没有操作流记录",
       "Operations made by the agent through the Remote Ops tools appear here.": "智能体通过 Remote Ops 工具执行的操作会显示在这里。",
       "Clear finished": "清除已结束",
       "No audit entries yet": "还没有审计记录",
@@ -135,6 +135,7 @@ window.__ModuleLoader__.load({
       "Timed out": "已超时",
       Denied: "已拒绝",
       "View details": "查看详情",
+      "Collapse details": "收起详情",
       Command: "命令",
       Output: "输出",
       "Error": "错误",
@@ -365,6 +366,30 @@ window.__ModuleLoader__.load({
       ".dro-details summary{cursor:pointer;user-select:none;width:fit-content;border-radius:4px;padding:1px 0;}",
       ".dro-details summary:hover{color:var(--dsw-alias-label-primary);}",
       ".dro-detail-label{font-size:11px;font-weight:600;letter-spacing:.03em;color:var(--dsw-alias-label-secondary);margin:10px 0 0;}",
+      ".dro-stream{overflow:hidden;border:1px solid var(--dsw-alias-border-l1);border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 78%,transparent);}",
+      ".dro-stream-row{padding:8px 10px;border-bottom:1px solid color-mix(in srgb,var(--dsw-alias-border-l1) 70%,transparent);}",
+      ".dro-stream-row:last-child{border-bottom:0;}",
+      ".dro-stream-line{display:flex;align-items:center;gap:7px;min-width:0;}",
+      ".dro-stream-line .dro-dot{margin-top:0;}",
+      ".dro-stream-summary{flex:1;min-width:0;font-size:12.5px;line-height:1.45;font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}",
+      ".dro-stream-time{flex:none;font-size:10.5px;line-height:1.4;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;white-space:nowrap;}",
+      ".dro-stream-meta{display:flex;align-items:center;flex-wrap:wrap;gap:2px 7px;margin:3px 0 0 15px;font-size:11px;line-height:1.5;color:var(--dsw-alias-label-secondary);}",
+      ".dro-stream-meta > span{white-space:nowrap;}",
+      ".dro-stream-status.ok{color:var(--dsw-alias-state-success-primary);}",
+      ".dro-stream-status.error{color:var(--dsw-alias-state-error-primary);}",
+      ".dro-stream-status.warn{color:var(--dsw-alias-state-warn-primary);}",
+      ".dro-stream-status.running{color:var(--dsw-alias-brand-primary);}",
+      ".dro-stream-links{margin-left:auto;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;}",
+      ".dro-link-btn{appearance:none;padding:0;border:0;background:transparent;color:var(--dsw-alias-brand-primary);font:inherit;font-size:11px;line-height:1.45;cursor:pointer;text-decoration:none;}",
+      ".dro-link-btn:hover{text-decoration:underline;}",
+      ".dro-link-btn.danger{color:var(--dsw-alias-state-error-primary);}",
+      ".dro-link-btn:disabled{opacity:.45;cursor:default;text-decoration:none;}",
+      ".dro-link-btn:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent);outline-offset:2px;border-radius:3px;}",
+      ".dro-stream-error{margin:2px 0 0 15px;font-size:10.5px;line-height:1.45;color:var(--dsw-alias-state-error-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}",
+      ".dro-stream-detail{margin-top:6px;padding:7px 0 2px 15px;border-top:1px dashed color-mix(in srgb,var(--dsw-alias-border-l1) 75%,transparent);}",
+      ".dro-stream-detail .dro-detail-label{margin-top:6px;font-size:10.5px;}",
+      ".dro-stream-detail .dro-pre{margin-top:4px;padding:7px 8px;font-size:10.5px;line-height:1.55;max-height:240px;}",
+      ".dro-stream-foot{display:flex;justify-content:flex-end;align-items:center;padding:5px 10px 6px;border-top:1px solid var(--dsw-alias-border-l1);}",
       ".dro-approval{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 55%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 6%,var(--dsw-alias-bg-layer-1));padding:15px 16px;margin-bottom:12px;}",
       ".dro-approval-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650;line-height:1.5;color:var(--dsw-alias-state-warn-primary);}",
       ".dro-approval-sub{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);margin-top:4px;}",
@@ -504,6 +529,25 @@ window.__ModuleLoader__.load({
         });
       } catch {
         return new Date(ts).toLocaleString();
+      }
+    }
+
+    function formatCompactTime(ts, lang) {
+      if (!ts) return "";
+      const date = new Date(ts);
+      if (Number.isNaN(date.getTime())) return "";
+      const now = new Date();
+      try {
+        const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+        return date.toLocaleString(lang === "zh" ? "zh-CN" : "en-US", {
+          ...(sameDay ? {} : { month: "2-digit", day: "2-digit" }),
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false,
+        });
+      } catch {
+        return date.toLocaleTimeString();
       }
     }
 
@@ -1202,9 +1246,16 @@ window.__ModuleLoader__.load({
       const lang = props.lang;
       const op = props.op;
       const [busy, setBusy] = React.useState(false);
+      const [expanded, setExpanded] = React.useState(false);
       const info = statusInfo(op.status, t);
       const active = isActiveStatus(op.status);
-      const hasOutput = Boolean(op.stdout || op.stderr || op.error);
+      const duration = op.startedAt ? Math.max(0, (op.finishedAt || Date.now()) - op.startedAt) : 0;
+      const approvalSource = op.approvalSource
+        ? t("Approval: {source}", {
+            source: op.approvalSource === "ai" ? t("auto") : op.approvalSource === "human" ? t("human") : t("policy"),
+          })
+        : "";
+      const autoReview = op.autoReviewDecision ? t("Auto review") + ": " + reviewDecisionLabel(op.autoReviewDecision, t) : "";
 
       async function cancel() {
         if (busy) return;
@@ -1219,45 +1270,63 @@ window.__ModuleLoader__.load({
 
       return h(
         "div",
-        { className: "dro-card dro-op" },
+        { className: "dro-stream-row", role: "listitem" },
         h(
           "div",
-          { className: "dro-op-head" },
+          { className: "dro-stream-line" },
           h("span", { className: "dro-dot " + info.tone, "aria-hidden": true }),
+          h("span", { className: "dro-stream-summary", title: op.summary }, op.summary),
           h(
-            "div",
-            { className: "dro-op-main" },
-            h("div", { className: "dro-op-summary" }, op.summary),
-            h(
-              "div",
-              { className: "dro-op-meta" },
-              h("span", null, op.connectionName || op.connectionId),
-              h("span", null, kindLabel(op.kind)),
-              h("span", null, info.label),
-              op.startedAt ? h("span", null, formatDuration((op.finishedAt || Date.now()) - op.startedAt)) : null,
-              op.finishedAt ? h("span", null, t("completed {time}", { time: formatTime(op.finishedAt, lang) })) : h("span", null, t("requested {time}", { time: formatTime(op.ts, lang) })),
-              op.approvalSource ? h("span", null, t("Approval: {source}", { source: op.approvalSource === "ai" ? t("auto") : op.approvalSource === "human" ? t("human") : t("policy") })) : null,
-              op.autoReviewDecision ? h("span", null, t("Auto review") + ": " + reviewDecisionLabel(op.autoReviewDecision, t)) : null
-            )
-          ),
-          active && op.status !== "waiting_confirm"
-            ? h("div", { className: "dro-op-actions" }, h("button", { type: "button", className: "dro-btn sm danger", onClick: cancel, disabled: busy }, h(Icon, { name: "close", size: 13 }), t("Cancel operation")))
-            : null
+            "span",
+            { className: "dro-stream-time", title: formatTime(op.finishedAt || op.ts, lang) },
+            formatCompactTime(op.finishedAt || op.ts, lang)
+          )
         ),
-        op.error ? h("div", { className: "dro-notice error", style: { marginTop: 9, marginBottom: 0 }, role: "alert" }, h(Icon, { name: "warning", size: 15 }), h("div", { className: "dro-notice-main" }, op.error)) : null,
-        hasOutput
+        h(
+          "div",
+          { className: "dro-stream-meta" },
+          h("span", { className: "dro-stream-status " + info.tone }, info.label),
+          h("span", null, op.connectionName || op.connectionId),
+          h("span", null, kindLabel(op.kind)),
+          op.startedAt ? h("span", null, formatDuration(duration)) : null,
+          approvalSource ? h("span", null, approvalSource) : null,
+          autoReview ? h("span", null, autoReview) : null,
+          h(
+            "span",
+            { className: "dro-stream-links" },
+            active && op.status !== "waiting_confirm"
+              ? h("button", { type: "button", className: "dro-link-btn danger", onClick: cancel, disabled: busy }, t("Cancel operation"))
+              : null,
+            h(
+              "button",
+              {
+                type: "button",
+                className: "dro-link-btn",
+                "aria-expanded": expanded ? "true" : "false",
+                onClick: () => setExpanded((value) => !value),
+              },
+              expanded ? t("Collapse details") : t("View details")
+            )
+          )
+        ),
+        op.error && !expanded ? h("div", { className: "dro-stream-error", title: op.error }, op.error) : null,
+        expanded
           ? h(
-              "details",
-              { className: "dro-details" },
-              h("summary", null, t("View details")),
+              "div",
+              { className: "dro-stream-detail" },
               h("div", { className: "dro-detail-label" }, t("Command")),
               h("pre", { className: "dro-pre" }, op.command || "—"),
               op.stdout ? h("div", { className: "dro-detail-label" }, t("Output")) : null,
               op.stdout ? h("pre", { className: "dro-pre" }, op.stdout) : null,
               op.stderr ? h("div", { className: "dro-detail-label" }, t("Stderr")) : null,
-              op.stderr ? h("pre", { className: "dro-pre" }, op.stderr) : null
+              op.stderr ? h("pre", { className: "dro-pre" }, op.stderr) : null,
+              op.error ? h("div", { className: "dro-detail-label" }, t("Error")) : null,
+              op.error ? h("pre", { className: "dro-pre" }, op.error) : null,
+              !op.stdout && !op.stderr && !op.error
+                ? h("div", { className: "dro-hint", style: { marginTop: 6 } }, t("No output recorded."))
+                : null
             )
-          : h("details", { className: "dro-details" }, h("summary", null, t("View details")), h("div", { className: "dro-detail-label" }, t("Command")), h("pre", { className: "dro-pre" }, op.command || "—"), h("div", { className: "dro-hint", style: { marginTop: 8 } }, t("No output recorded.")))
+          : null
       );
     }
 
@@ -1290,17 +1359,30 @@ window.__ModuleLoader__.load({
               ...pending.map((entry) => h(ApprovalCard, { key: entry.id, entry, t, lang: props.lang }))
             )
           : null,
-        h(
-          "div",
-          { className: "dro-toolbar" },
-          h("div", { className: "dro-section-label", style: { margin: 0, flex: 1 } }, t("Operations") + " · " + t("{count} operations", { count: operations.length })),
-          h("button", { type: "button", className: "dro-btn sm", onClick: clearFinished, disabled: clearing || finishedCount === 0 }, h(Icon, { name: "trash", size: 14 }), t("Clear finished"))
-        ),
         operations.length === 0 && pending.length === 0
           ? h(EmptyState, { icon: "clock", title: t("No operations yet"), description: t("Operations made by the agent through the Remote Ops tools appear here.") })
           : operations.length === 0
             ? null
-            : h("div", { className: "dro-list" }, ...operations.map((op) => h(OperationRow, { key: op.id, op, t, lang: props.lang })))
+            : h(
+                "div",
+                null,
+                h(
+                  "div",
+                  { className: "dro-stream", role: "list", "aria-label": t("Operations") },
+                  ...operations.map((op) => h(OperationRow, { key: op.id, op, t, lang: props.lang }))
+                ),
+                finishedCount > 0
+                  ? h(
+                      "div",
+                      { className: "dro-stream-foot" },
+                      h(
+                        "button",
+                        { type: "button", className: "dro-link-btn", onClick: clearFinished, disabled: clearing },
+                        t("Clear finished")
+                      )
+                    )
+                  : null
+              )
       );
     }
 
@@ -1608,8 +1690,7 @@ window.__ModuleLoader__.load({
       const operations = snapshot && Array.isArray(snapshot.operations) ? snapshot.operations : [];
       const connections = snapshot && Array.isArray(snapshot.connections) ? snapshot.connections : [];
       const audit = snapshot && Array.isArray(snapshot.audit) ? snapshot.audit : [];
-      const activeCount = operations.filter((op) => isActiveStatus(op.status)).length;
-      const [tab, setTab] = React.useState(pendingCount > 0 ? "operations" : "connections");
+      const [tab, setTab] = React.useState("operations");
       const [settingsOpen, setSettingsOpen] = React.useState(false);
       const [refreshing, setRefreshing] = React.useState(false);
 
@@ -1621,9 +1702,9 @@ window.__ModuleLoader__.load({
       }
 
       const tabs = [
-        { id: "connections", label: t("Connections"), count: connections.length },
-        { id: "operations", label: t("Operations"), count: activeCount, warn: pendingCount },
+        { id: "operations", label: t("Operations"), count: operations.length, warn: pendingCount },
         { id: "audit", label: t("Audit"), count: audit.length },
+        { id: "connections", label: t("Connections"), count: connections.length },
       ];
 
       function handleTabKeyDown(event, index) {

@@ -13,7 +13,7 @@ This is a DSH port of the OpenCode v2 plugin [`opencode-remote-ops`](https://git
 - **Read/write policy**: read-only connections reject writes outright. Classified write commands/SQL/Redis commands, uploads/downloads, and S3 writes/deletes require confirmation according to approval settings. SSH host keys use `accept-new` and persist to the plugin's `known_hosts`.
 - **Approvals**: human confirmation shows the summary, command and reason in Remote Ops and waits for **Allow once / Deny**. Automatic review uses DSH's current default model and can only return `approve` or `confirm`; missing models, timeouts, errors and invalid JSON escalate to a human.
 - **Operations and audit**: running operations can be cancelled; audit keeps the newest 500 entries and optionally a redacted output summary (up to 2000 characters); search, writes-only filter and confirmed clearing are provided.
-- **Native DSH UI**: a **Remote Ops** right-sidebar tab (Connections / Operations / Audit) that stays beside the current conversation, using `--dsw-alias-*` theme tokens. A session-header button and the right sidebar's guide open it; pending approvals also raise a `shell.overlay` notice that opens the right panel (returning to the conversation when needed).
+- **Native DSH UI**: a **Remote Ops** right-sidebar tab (Operations stream / Audit / Connections, with the operations stream shown by default) that stays beside the current conversation, using `--dsw-alias-*` theme tokens. The operations stream uses compact rows for summary, status and time, with details and clear links at the end of each row/list; the Connections tab comes last. A session-header button and the right sidebar's guide open it; pending approvals also raise a `shell.overlay` notice that opens the right panel (returning to the conversation when needed).
 - **English and Simplified Chinese**: UI follows the DSH locale; bundle metadata is available in `locale/en.json` and `locale/zh.json`.
 
 ## Supported connections and tools
@@ -68,7 +68,7 @@ This workspace has been installed and enabled in the current desktop profile (en
 
 ## Usage
 
-1. Click **Remote Ops** in the current session header. The right sidebar opens beside the conversation with **Connections** selected by default. You can also expand the right sidebar and choose **Remote Ops** from its guide.
+1. Click **Remote Ops** in the current session header. The right sidebar opens beside the conversation with **Operations stream** selected by default, followed by **Audit** and **Connections**. You can also expand the right sidebar and choose **Remote Ops** from its guide.
 2. Click **New connection**, pick a type and fill the fields. **Test connection** validates the values before saving. Metadata and credentials are stored separately.
 3. Ask the agent to call `remote_list_connections` for a `connectionId`, then call the appropriate operation tool.
 4. Operations that need confirmation wait for Remote Ops. Open the right-sidebar tab from the session header or click the bottom-right pending toast, then choose **Allow once** or **Deny** on the **Operations** tab. If the panel is collapsed or nobody decides before the timeout, the operation does not run and the outcome is audited.
