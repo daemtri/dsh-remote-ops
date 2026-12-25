@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote Ops 远程运维",
+    "description": "在 Remote Ops 面板中管理 SSH、MySQL、PostgreSQL、Redis 和 S3 连接，并让智能体在受控范围内操作它们。提供 13 个工具：SSH 命令与 SFTP 传输、SQL 查询与表结构查看、Redis 命令、S3 对象操作。凭据保存在 DSH 凭据记录中，不进入连接元数据或审计；只读连接拒绝写操作，写操作按面板审批设置要求确认，可选由 DSH 当前默认模型预审。从左侧栏打开 Remote Ops。内置驱动运行在 Host 的 Node 环境：SSH 使用 ssh2，数据库使用 mysql2/pg，Redis 使用 node-redis，S3 使用 AWS SDK v3。不支持 SSH agent/ProxyJump、Redis Cluster/Sentinel/发布订阅/事务、S3 存储桶管理或分段写入。需要人工确认时，工具会等待 Remote Ops 面板中的确认。"
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote Ops",
+    "description": "Manage SSH, MySQL, PostgreSQL, Redis and S3 connections from the Remote Ops panel and let the agent operate them. Adds 13 tools for SSH commands and SFTP transfers, SQL queries and schema inspection, Redis commands, and S3 object operations. Credentials are kept in DSH credential records, never in connection metadata or audit. Read-only connections reject writes; writes require confirmation according to the panel's approval settings, with optional review by DSH's current default model. Open Remote Ops from the left sidebar. Built-in drivers run in the Host on Node: SSH uses ssh2, databases use mysql2/pg, Redis uses node-redis, and S3 uses AWS SDK v3. The plugin does not support SSH agent/ProxyJump, Redis Cluster/Sentinel/pub-sub/transactions, S3 bucket administration or multipart writes. Write approvals wait for the Remote Ops panel when human confirmation is required."
+  }
+}

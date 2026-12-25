@@ -1,0 +1,63 @@
+{
+  "name": "dsh-remote-ops",
+  "version": "0.1.0",
+  "description": "Remote operations for DeepSeek Harness: SSH, MySQL, PostgreSQL, Redis and S3 with managed secrets, write approvals, audit and a native panel.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "duanquanyong",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daemtri/dsh-remote-ops.git"
+  },
+  "homepage": "https://github.com/daemtri/dsh-remote-ops#readme",
+  "bugs": {
+    "url": "https://github.com/daemtri/dsh-remote-ops/issues"
+  },
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "lib",
+    "locale",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "README.zh.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "engines": {
+    "node": ">=20.11",
+    "dsh": "^0.3.0-rc.5"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check client.js && node --check lib/host/service.js && node --check lib/host/tools.js && node --check lib/drivers/db.js && node --check lib/drivers/redis.js && node --check lib/drivers/s3.js && node --check lib/drivers/ssh.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/s3-request-presigner": "^3.1197.0",
+    "mysql2": "^3.27.0",
+    "pg": "^8.23.1",
+    "redis": "^6.4.0",
+    "ssh2": "^1.17.0"
+  }
+}

@@ -1,0 +1,4 @@
+- insert:
+    - id: remote-ops
+      name: 'dsh-remote-ops'
+      config: {}

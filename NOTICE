@@ -1,0 +1,16 @@
+dsh-remote-ops
+Copyright (c) 2026 duanquanyong
+
+This project is a DeepSeek Harness port inspired by and derived from
+opencode-remote-ops 0.7.0 (https://github.com/daemtri/opencode-remote-ops),
+Copyright (c) 2026 duanquanyong, licensed under the MIT License.
+
+The following files are adapted from opencode-remote-ops and remain under
+the MIT License included in LICENSE:
+- lib/shared/classify.js
+- lib/shared/parse.js
+- lib/shared/schema-sql.js
+- lib/shared/approval.js
+- lib/shared/commands.cjs, messages.cjs, redact.cjs, audit.cjs
+- lib/shared/messages-en.json and messages-zh.json (validation message catalogs)
+- lib/drivers/ssh.js
