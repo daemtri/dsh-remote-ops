@@ -158,10 +158,6 @@ test("HTTP state and connection endpoints round-trip without returning secrets",
   const cleared = await invoke(handler, { action: "clearAudit" });
   assert.equal(cleared.json.ok, true);
 
-  const removedApprove = await invoke(handler, { action: "approve", id: "legacy", allow: true });
-  assert.equal(removedApprove.status, 400);
-  assert.match(removedApprove.json.error, /未知操作/);
-
   const deleted = await invoke(handler, { action: "deleteConnection", id: connectionId });
   assert.equal(deleted.json.ok, true);
   assert.equal(deleted.json.state.connections.length, 0);
@@ -199,44 +195,5 @@ test("tools delegate through the service and enforce read-only policy", async ()
   const invalid = await byName.get("db_query").execute({}, { signal: new AbortController().signal });
   assert.equal(invalid.ok, false);
   assert.match(invalid.text, /connectionId/);
-  service.dispose();
-});
-
-test("agent tools forward the caller agent and call id to native approval", async () => {
-  const credentials = createFakeCredentials();
-  const drivers = createFakeDrivers();
-  const approvalCalls = [];
-  const approval = {
-    request(request) {
-      approvalCalls.push(request);
-      return Promise.resolve("allowed-once");
-    },
-  };
-  const service = createRemoteOpsService({
-    ctx: { credentials, approval },
-    credentials,
-    dataDir: tempDir(),
-    sshDriver: drivers.ssh,
-    dbDriver: drivers.db,
-    redisDriver: drivers.redis,
-    s3Driver: drivers.s3,
-  });
-  const tools = createRemoteOpsTools({}, service);
-  const sshExec = tools.find((tool) => tool.name === "ssh_exec");
-  const saved = await service.saveConnection({
-    connection: { ...sshConnectionInput, readOnly: false, auth: "password", sshPassword: "pw" },
-  });
-  assert.equal(saved.ok, true, saved.error);
-  const agent = { id: "agent-tool-test" };
-  const result = await sshExec.execute(
-    { connectionId: saved.connection.id, command: "touch /tmp/tool-approval" },
-    { agent, callId: "call-tool-1", signal: new AbortController().signal }
-  );
-  assert.equal(result.ok, true, result.text);
-  assert.equal(approvalCalls.length, 1);
-  assert.equal(approvalCalls[0].agent, agent);
-  assert.equal(approvalCalls[0].callId, "call-tool-1");
-  assert.equal(approvalCalls[0].toolName, "ssh_exec");
-  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 1);
   service.dispose();
 });

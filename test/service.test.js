@@ -1,4 +1,4 @@
-import test, { mock } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,7 +18,6 @@ function makeHarness(extra = {}) {
   const llm = extra.llm;
   const ctx = {
     credentials,
-    ...(extra.approval ? { approval: extra.approval } : {}),
     ...(llm ? { llm, agentDefaultModel: { currentSelection: () => ({ provider: "test-provider", model: "test-model" }) } } : {}),
   };
   const service = createRemoteOpsService({
@@ -32,21 +31,6 @@ function makeHarness(extra = {}) {
     ...extra.serviceOptions,
   });
   return { service, dataDir, credentials, drivers, ctx };
-}
-
-function createFakeApproval(outcome = "allowed-once") {
-  const calls = [];
-  return {
-    calls,
-    request(request) {
-      calls.push(request);
-      return Promise.resolve(typeof outcome === "function" ? outcome(request, calls.length) : outcome);
-    },
-  };
-}
-
-function approvalContext(overrides = {}) {
-  return { agent: { id: "session-test" }, callId: "call-test-1", ...overrides };
 }
 
 async function waitFor(predicate, timeoutMs = 1000) {
@@ -144,47 +128,26 @@ test("read-only SSH connections reject writes but allow classified reads", async
   service.dispose();
 });
 
-test("DSH native approval allows a write once and associates the tool call", async () => {
-  const calls = [];
-  let resolveApproval;
-  const approval = {
-    request(request) {
-      calls.push(request);
-      return new Promise((resolve) => {
-        resolveApproval = resolve;
-      });
-    },
-  };
-  const { service, drivers } = makeHarness({ approval });
+test("human approval allows a write once after the panel approves it", async () => {
+  const { service, drivers } = makeHarness();
   const saved = await service.saveConnection({ connection: sshConnectionInput });
   assert.equal(saved.ok, true, saved.error);
-  const context = approvalContext();
-  const pending = service.executeAction("ssh_exec", { connectionId: saved.connection.id, command: "touch /tmp/r" }, context);
-  await waitFor(() => calls.length === 1);
+  const pending = service.executeAction("ssh_exec", { connectionId: saved.connection.id, command: "touch /tmp/r" });
+  await waitFor(async () => (await service.buildSnapshot()).pendingApprovals.length === 1);
   let snapshot = await service.buildSnapshot();
-  assert.equal(snapshot.pendingApprovals, undefined);
-  assert.equal(typeof service.decideApproval, "undefined");
+  assert.equal(snapshot.pendingApprovals[0].summary.includes("touch /tmp/r"), true);
   assert.equal(snapshot.operations[0].status, "waiting_confirm");
   assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
-  const request = calls[0];
-  assert.equal(request.agent, context.agent);
-  assert.equal(request.toolName, "ssh_exec");
-  assert.equal(request.callId, "call-test-1");
-  assert.equal(request.signal instanceof AbortSignal, true);
-  assert.equal(request.signal.aborted, false);
-  assert.match(request.reason, /touch \/tmp\/r/);
-  assert.match(request.displayReason.en, /prod-ssh/);
-  assert.match(request.displayReason.zh, /prod-ssh/);
-  assert.match(request.displayReason.zh, /touch \/tmp\/r/);
-  assert.match(request.displayReason.zh, /命令预览/);
-  resolveApproval("allowed-once");
+  const id = snapshot.pendingApprovals[0].id;
+  const decision = service.decideApproval({ id, allow: true });
+  assert.equal(decision.ok, true);
   const result = await pending;
   assert.equal(result.ok, true, result.text);
   assert.equal(result.status, "ok");
   assert.match(result.text, /ran:touch \/tmp\/r/);
   assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 1);
   snapshot = await service.buildSnapshot();
-  assert.equal("pendingApprovals" in snapshot, false);
+  assert.equal(snapshot.pendingApprovals.length, 0);
   assert.equal(snapshot.operations[0].status, "ok");
   assert.equal(snapshot.operations[0].approvalSource, "human");
   assert.equal(snapshot.operations[0].approvalDecision, "approve");
@@ -192,144 +155,30 @@ test("DSH native approval allows a write once and associates the tool call", asy
   service.dispose();
 });
 
-test("host approval rejections, cancellation and unavailable outcomes fail closed", async () => {
-  const cases = [
-    ["rejected", "denied", "deny"],
-    ["cancelled", "cancelled", "cancel"],
-    ["unavailable", "denied", "deny"],
-  ];
-  for (const [outcome, expectedStatus, expectedDecision] of cases) {
-    const approval = createFakeApproval(outcome);
-    const { service, drivers } = makeHarness({ approval });
-    const saved = await service.saveConnection({ connection: sshConnectionInput });
-    assert.equal(saved.ok, true, saved.error);
-    const result = await service.executeAction(
-      "ssh_exec",
-      { connectionId: saved.connection.id, command: "touch /tmp/deny" },
-      approvalContext()
-    );
-    assert.equal(result.ok, false);
-    assert.equal(result.status, expectedStatus);
-    if (outcome === "rejected") assert.match(result.text, /DSH/);
-    assert.equal(approval.calls.length, 1);
-    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
-    const snapshot = await service.buildSnapshot();
-    assert.equal(snapshot.operations[0].approvalSource, "host");
-    assert.equal(snapshot.operations[0].approvalDecision, expectedDecision);
-    assert.equal(snapshot.audit[0].status, expectedStatus);
-    service.dispose();
-  }
-});
-
-test("host approval fails closed without a service or agent, or when the host throws", async () => {
-  {
-    const { service, drivers } = makeHarness();
-    const saved = await service.saveConnection({ connection: sshConnectionInput });
-    const result = await service.executeAction(
-      "ssh_exec",
-      { connectionId: saved.connection.id, command: "touch /tmp/no-service" },
-      approvalContext()
-    );
-    assert.equal(result.status, "denied");
-    assert.match(result.text, /DSH/);
-    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
-    service.dispose();
-  }
-  {
-    const approval = createFakeApproval();
-    const { service, drivers } = makeHarness({ approval });
-    const saved = await service.saveConnection({ connection: sshConnectionInput });
-    const result = await service.executeAction("ssh_exec", { connectionId: saved.connection.id, command: "touch /tmp/no-agent" }, { callId: "call-no-agent" });
-    assert.equal(result.status, "denied");
-    assert.match(result.text, /DSH/);
-    assert.equal(approval.calls.length, 0);
-    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
-    service.dispose();
-  }
-  {
-    const approval = createFakeApproval(() => {
-      throw new Error("host boom");
-    });
-    const { service, drivers } = makeHarness({ approval });
-    const saved = await service.saveConnection({ connection: sshConnectionInput });
-    const result = await service.executeAction(
-      "ssh_exec",
-      { connectionId: saved.connection.id, command: "touch /tmp/host-throws" },
-      approvalContext()
-    );
-    assert.equal(result.status, "denied");
-    assert.match(result.text, /host boom/);
-    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
-    service.dispose();
-  }
-});
-
-test("cancelling an operation aborts the native approval request without executing", async () => {
-  const calls = [];
-  const approval = {
-    request(request) {
-      calls.push(request);
-      return new Promise((resolve) => {
-        if (request.signal.aborted) resolve("cancelled");
-        else request.signal.addEventListener("abort", () => resolve("cancelled"), { once: true });
-      });
-    },
-  };
-  const { service, drivers } = makeHarness({ approval });
+test("denying or cancelling a pending approval records the outcome and does not execute", async () => {
+  const { service, drivers } = makeHarness();
   const saved = await service.saveConnection({ connection: sshConnectionInput });
-  const pending = service.executeAction(
-    "ssh_exec",
-    { connectionId: saved.connection.id, command: "touch /tmp/cancel" },
-    approvalContext()
-  );
-  await waitFor(() => calls.length === 1);
+  const id = saved.connection.id;
+  const deniedPromise = service.executeAction("ssh_exec", { connectionId: id, command: "touch /tmp/deny" });
+  await waitFor(async () => (await service.buildSnapshot()).pendingApprovals.length === 1);
   let snapshot = await service.buildSnapshot();
-  assert.equal(snapshot.operations[0].status, "waiting_confirm");
-  assert.equal(service.cancelOperation({ id: snapshot.operations[0].id }).ok, true);
-  const result = await pending;
-  assert.equal(result.status, "cancelled");
-  assert.equal(calls[0].signal.aborted, true);
+  service.decideApproval({ id: snapshot.pendingApprovals[0].id, allow: false, reason: "not now" });
+  const denied = await deniedPromise;
+  assert.equal(denied.ok, false);
+  assert.equal(denied.status, "denied");
+  assert.match(denied.text, /not now/);
   assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
-  snapshot = await service.buildSnapshot();
-  assert.equal(snapshot.operations[0].approvalSource, "host");
-  assert.equal(snapshot.operations[0].approvalDecision, "cancel");
-  assert.equal(snapshot.audit[0].status, "cancelled");
-  service.dispose();
-});
 
-test("plugin timeout aborts the native approval request and records timeout", async () => {
-  const calls = [];
-  const approval = {
-    request(request) {
-      calls.push(request);
-      return new Promise((resolve) => {
-        request.signal.addEventListener("abort", () => resolve("cancelled"), { once: true });
-      });
-    },
-  };
-  const { service, drivers } = makeHarness({ approval });
-  const saved = await service.saveConnection({ connection: sshConnectionInput });
-  mock.timers.enable({ apis: ["setTimeout"] });
-  try {
-    const pending = service.executeAction(
-      "ssh_exec",
-      { connectionId: saved.connection.id, command: "touch /tmp/timeout" },
-      approvalContext()
-    );
-    assert.equal(calls.length, 1);
-    mock.timers.tick(60_000);
-    const result = await pending;
-    assert.equal(result.ok, false);
-    assert.equal(result.status, "timeout");
-    assert.equal(calls[0].signal.aborted, true);
-    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
-    const snapshot = await service.buildSnapshot();
-    assert.equal(snapshot.operations[0].approvalDecision, "cancel");
-    assert.equal(snapshot.audit[0].status, "timeout");
-  } finally {
-    mock.timers.reset();
-    service.dispose();
-  }
+  const cancelledPromise = service.executeAction("ssh_exec", { connectionId: id, command: "touch /tmp/cancel" });
+  await waitFor(async () => (await service.buildSnapshot()).pendingApprovals.length === 1);
+  snapshot = await service.buildSnapshot();
+  assert.equal(service.cancelOperation({ id: snapshot.pendingApprovals[0].operationId }).ok, true);
+  const cancelled = await cancelledPromise;
+  assert.equal(cancelled.ok, false);
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
+  assert.deepEqual((await service.buildSnapshot()).audit.map((entry) => entry.status), ["denied", "cancelled"]);
+  service.dispose();
 });
 
 test("auto approval can approve via the default DSH model and records the reviewer", async () => {
@@ -351,27 +200,20 @@ test("auto approval can approve via the default DSH model and records the review
   service.dispose();
 });
 
-test("auto review escalates confirm and unavailable results to DSH native approval", async () => {
+test("auto review escalates confirm and unavailable results to the human panel", async () => {
   for (const decisionText of ['{"decision":"confirm","reason":"destructive"}', "not-json"]) {
     const llm = createFakeLlm([decisionText]);
-    const approval = createFakeApproval();
-    const { service, drivers } = makeHarness({ llm, approval });
+    const { service } = makeHarness({ llm });
     const saved = await service.saveConnection({ connection: sshConnectionInput });
     service.updateSettings({ approvalApprover: "auto" });
-    const result = await service.executeAction(
-      "ssh_exec",
-      { connectionId: saved.connection.id, command: "touch /tmp/escalate" },
-      approvalContext()
-    );
-    assert.equal(result.ok, true, result.text);
-    assert.equal(approval.calls.length, 1);
-    const request = approval.calls[0];
-    assert.match(request.displayReason.zh, decisionText === "not-json" ? /不可用|unavailable/i : /destructive|人工确认/);
-    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 1);
+    const pending = service.executeAction("ssh_exec", { connectionId: saved.connection.id, command: "touch /tmp/escalate" });
+    await waitFor(async () => (await service.buildSnapshot()).pendingApprovals.length === 1);
     const snapshot = await service.buildSnapshot();
-    assert.equal(snapshot.operations[0].autoReviewDecision, decisionText === "not-json" ? "unavailable" : "confirm");
-    assert.equal(snapshot.operations[0].approvalSource, "human");
-    assert.equal(snapshot.operations[0].approvalDecision, "approve");
+    assert.equal(snapshot.pendingApprovals.length, 1);
+    assert.match(snapshot.pendingApprovals[0].reason, decisionText === "not-json" ? /不可用|unavailable/i : /destructive|人工确认|human confirmation/i);
+    service.decideApproval({ id: snapshot.pendingApprovals[0].id, allow: true });
+    const result = await pending;
+    assert.equal(result.ok, true, result.text);
     service.dispose();
   }
 });

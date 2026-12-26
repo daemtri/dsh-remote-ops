@@ -11,9 +11,9 @@
 - **内置 Node 驱动**：`ssh2`、`mysql2`、`pg`、`redis`（node-redis）、AWS SDK v3；不调用 `ssh.exe`、`scp`、`mysql.exe`、`psql`、`redis-cli`、`aws` 或 `mc`。
 - **凭据隔离**：密码、私钥、Passphrase、S3 Secret/Session Token 只保存在 DSH `credentials` 的 `grant` 记录中，不进入连接元数据、状态文件、审计、日志、面板快照或工具结果。
 - **读写策略**：只读连接直接拒绝写操作；写命令/SQL/Redis 命令、文件上传/下载、S3 写入/删除按审批策略等待确认；SSH 主机密钥使用 `accept-new` 并持久化到插件数据目录的 `known_hosts`。
-- **审批**：支持人工确认与自动预审。人工确认使用 **DSH 原生授权卡片**（`ctx.approval.request`），由当前会话的 DSH 审批策略控制：`ask` 交给原生授权弹窗，`never` 直接拒绝；授权仅一次有效。自动预审使用 DSH 当前默认模型，只能输出 `approve` 或 `confirm`，模型不可用、超时或返回无效 JSON 时升级为人工确认。
+- **审批**：支持人工确认与自动预审。人工确认在 Remote Ops 面板中显示摘要、命令和原因并等待「允许一次 / 拒绝」；自动预审使用 DSH 当前默认模型，只能输出 `approve` 或 `confirm`，模型不可用、超时或返回无效 JSON 时升级为人工确认。
 - **操作流与审计**：进行中操作可取消；审计仍在后台持久化最新 500 条，默认保存脱敏后的输出摘要（最多 2000 字符）。审计不再单独占用页签，操作流末尾提供「导出审计」（JSON）和确认后的「清空审计」入口；重启后操作流清空，但持久化审计仍可导出。
-- **原生 DSH UI**：停在当前会话旁边的 **Remote Ops 右侧栏标签页**（操作流 / 连接，默认显示操作流），使用 `--dsw-alias-*` 主题 token。操作流采用紧凑行显示摘要、状态与时间，**点击任意一行直接展开/收起命令和输出**；行内右键菜单支持**复制命令**和**复制输出**。详情、清除已结束、导出审计和清空审计链接位于条目或列表末尾，「连接」标签页放在最后。会话头部按钮和右侧栏引导页都能打开它。人工授权由 DSH 在当前会话显示原生授权卡片；Remote Ops 不再绘制自己的确认弹窗、待确认提示或 `shell.overlay`。
+- **原生 DSH UI**：停在当前会话旁边的 **Remote Ops 右侧栏标签页**（操作流 / 连接，默认显示操作流），使用 `--dsw-alias-*` 主题 token。操作流采用紧凑行显示摘要、状态与时间，**点击任意一行直接展开/收起命令和输出**；行内右键菜单支持**复制命令**和**复制输出**。详情、清除已结束、导出审计和清空审计链接位于条目或列表末尾，「连接」标签页放在最后。会话头部按钮和右侧栏引导页都能打开它；待确认请求会在 `shell.overlay` 显示提示，点击后直接打开右侧面板（必要时先回到当前会话）。
 - **中英双语**：界面跟随 DSH 语言（简体中文 `zh*` / 英文），插件详情提供 `locale/en.json` 与 `locale/zh.json`。
 
 ## 支持的连接与工具
@@ -73,7 +73,7 @@ dsh plugin --profile <profile> install D:\Workspace\dsh-remote-ops
 1. 点击当前会话头部的 **远程运维 / Remote Ops** 按钮，右侧栏会在会话旁边打开，默认进入「操作流」页；「连接」排在后面。也可以展开右侧栏，在其引导页选择 **远程运维 / Remote Ops**。
 2. 点击 **新建连接**，选择类型并填写字段；点击 **测试连接** 可在保存前验证。保存后元数据与凭据分开存储。
 3. 在对话中让智能体使用 `remote_list_connections` 获取 `connectionId`，再调用相应操作工具。
-4. 当操作需要人工确认时，DSH 会在当前会话显示原生授权卡片；这要求当前 DSH 会话的审批策略为 `ask`。如果策略为 `never`，需要授权的操作会被直接拒绝。请在原生卡片中允许一次或拒绝；超时前没有获得允许，操作不会执行，并在操作流和审计中记录结果。
+4. 当操作需要确认时，工具会等待 Remote Ops：点击会话头部按钮打开右侧栏，或点击右下角待确认提示，在「操作流」页点击 **允许一次** 或 **拒绝**。如果面板已收起或无人决定超过设定超时时间，操作不会执行，并在审计中记录结果。
 5. 在 **设置** 中调整：
    - 审批人：人工确认 / 自动预审；
    - 审批范围：仅写操作 / 全部操作；
@@ -92,10 +92,9 @@ dsh plugin --profile <profile> install D:\Workspace\dsh-remote-ops
 
 ### 审批与超时
 
-- 人工确认通过 `ctx.approval.request(...)` 交给 DSH 宿主，工具调用会保持等待，直到原生授权卡片给出结果。请求包含连接名、类型、操作摘要、自动预审升级原因以及最多 300 字符的脱敏命令预览；授权卡片和会话审计由 DSH 负责。
-- 插件保留 `approvalTimeoutSec`：超时会通过 `AbortSignal` 撤销仍待决的宿主授权请求，操作记为超时；操作流「取消操作」会撤销同一请求。没有任何可用授权渠道、策略为 `never` 或宿主调用失败时，操作按失败关闭，不执行。
+- 人工确认时工具调用会保持等待，面板每约 0.9 秒刷新一次。待确认请求包含连接名、类型、操作摘要、已脱敏命令和原因。
 - 自动预审会把操作摘要与脱敏后的命令/连接元数据发送给 DSH 当前默认模型（或设置中保存的 `approvalModel`）；不会发送凭据。模型只能批准低风险操作；高风险、无法判断、超时、出错、响应格式错误均升级为人工确认。
-- 插件负责何时需要人工确认（连接只读、审批范围、审批人和自动预审）；DSH 负责是否询问、向谁询问以及一次性授权结果。DSH 的 `never` 策略不能被插件覆盖。插件自动预审直接批准的操作不进入人工询问。
+- 插件内部审批独立于 DSH 自身的工具审批策略。DSH 原生的工具权限/审批仍然先生效；两者都允许后操作才会执行。
 
 ## 安全模型
 
@@ -116,7 +115,7 @@ dsh plugin --profile <profile> install D:\Workspace\dsh-remote-ops
 | 凭据存储 | OpenCode 系统钥匙串 | DSH `ctx.credentials` 记录（默认本地文件，非 OS 钥匙串） |
 | 元数据/审计 Store | OpenCode Store | `$DSH_HOME/remote-ops/state.json` |
 | 服务端 <-> 界面 | OpenCode 本地 RPC + 轮询认领任务 | 工具在 Host 进程内直接执行；面板通过 `webServer` 的包私有精确路由 `/api/remote-ops` 调用同一 Host 服务 |
-| 界面位置 | OpenCode 右侧面板、独立对话框 | DSH 右侧栏标签页（由会话头部按钮或右侧栏引导页打开）；更改设置等对话框覆盖在当前会话上；人工授权使用 DSH 原生授权卡片 |
+| 界面位置 | OpenCode 右侧面板、独立对话框 | DSH 右侧栏标签页（由会话头部按钮或右侧栏引导页打开）；`shell.overlay` 待确认提示；对话框覆盖在当前会话上 |
 | 自动审批模型 | 面板中单独选择 provider/model | 使用 DSH 当前默认模型；可在设置里保存显式 `approvalModel`，但面板不提供模型选择器 |
 | 多语言 | 8 种语言目录 | 简体中文 + 英文（跟随 DSH 语言） |
 | 连接列表状态 | 显示已连接/未连接 | 按需连接模型；不维护持久连接状态 |
@@ -131,9 +130,9 @@ dsh plugin --profile <profile> install D:\Workspace\dsh-remote-ops
 - **MySQL / PostgreSQL**：不提供自定义 TLS CA 或 SSL 开关 UI；MySQL 未启用 `allowPublicKeyRetrieval`（与参考实现一致，避免 RSA 公钥替换风险）。只通过 Node 驱动连接，不使用系统客户端。PostgreSQL 取消/超时会尽力销毁连接；服务端可能仍需一些时间结束正在运行的语句。
 - **Redis**：只支持单条命令；不支持 Sentinel、Cluster、TLS 配置 UI、发布订阅消费、阻塞命令或交互式事务；要求 Redis 7.2+（与参考实现相同；未在本机做真实 Redis 端到端测试）。通过 JSON 文本显示回复，二进制 `GET` 会转成可读文本或 `0x` 预览。
 - **S3**：不支持 Bucket 创建/删除、跨 Bucket 操作、多段上传、二进制写入、复制/移动、版本/ACL/标签/SSE、自定义 CA 或 SSH 隧道。`s3_write` 只写 UTF-8 文本（最多 256K 字符）；`s3_read` 最多读取 65536 字节。`s3_presign` 支持 GET/HEAD。
-- **审批**：人工确认依赖 DSH 的 `approval` 服务、当前会话策略和可用 answerer；策略为 `never`、没有授权渠道或超时，写入都会被拒绝/取消且不执行。原生授权弹窗的实际展示由 DSH 的审批设置控制；插件自己的超时只负责撤销等待过久的请求。自动预审依赖 DSH `llm` 服务与默认模型；不保证模型判断可靠。
+- **审批**：人工确认要求 Remote Ops 面板在超时前收到决定；如果页面未打开或网络断开，写入会超时且不执行。这是故障关闭行为。自动预审依赖 DSH `llm` 服务与默认模型；不保证模型判断可靠。
 - **UI 精度**：连接搜索按名称/主机/目标/标签文本过滤并提供类型筛选；没有单独的标签下拉过滤。没有批量操作；审计仅支持导出 JSON。
-- **测试环境**：本机桌面 profile 当前没有已保存远端凭据，因此未对真实生产 SSH/MySQL/PostgreSQL/Redis/S3 服务做在线端到端验证。已进行：33 个自动化测试、AWS SDK 离线预签名、使用真实 `ssh2`/node-redis/AWS SDK 驱动对本地 mock SSH/Redis/S3 端点的协议冒烟、DSH 实机工具注册与 `remote_list_connections` 调用、Client slot 注册检查。MySQL/PostgreSQL 仅通过注入工厂测试，未连接真实服务。远端驱动真实网络行为仍取决于目标服务与环境，请先在测试环境验证。
+- **测试环境**：本机桌面 profile 当前没有已保存远端凭据，因此未对真实生产 SSH/MySQL/PostgreSQL/Redis/S3 服务做在线端到端验证。已进行：29 个自动化测试、AWS SDK 离线预签名、使用真实 `ssh2`/node-redis/AWS SDK 驱动对本地 mock SSH/Redis/S3 端点的协议冒烟、DSH 实机工具注册与 `remote_list_connections` 调用、Client slot 注册检查。MySQL/PostgreSQL 仅通过注入工厂测试，未连接真实服务。远端驱动真实网络行为仍取决于目标服务与环境，请先在测试环境验证。
 - **多语言**：界面与插件详情仅提供简体中文/英文；其他 DSH 语言回退到英文。
 
 ## 开发
@@ -159,7 +158,7 @@ npm run check
 
 ```text
 index.js                      DSH Host 入口（inject tools/credentials）
-    client.js                     DSH Client 模块（右侧栏标签页、会话头部按钮）
+client.js                     DSH Client 模块（右侧栏标签页、会话头部按钮、shell.overlay）
 cordis.patch.yml              DSH bundle patch（插入 id: remote-ops）
 lib/
   host/
