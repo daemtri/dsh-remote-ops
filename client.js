@@ -117,7 +117,7 @@ window.__ModuleLoader__.load({
       "Human confirmation": "人工确认",
       "Automatic review": "自动预审",
       "Automatic review uses DSH's current default model to approve low-risk operations. Uncertain or unavailable reviews escalate to human confirmation.": "自动预审使用 DSH 当前默认模型尝试批准低风险操作；结果不确定或不可用时升级为人工确认。",
-      "When confirmation is required, the tool waits for this panel. If no one decides before the timeout, the operation is not executed.": "需要确认时，工具会等待本面板。如果超时前无人决定，操作不会执行。",
+      "Human confirmation uses the DSH native approval prompt. The DSH session approval policy still applies: when it is never, operations requiring approval are rejected automatically. The timeout below cancels a pending request after that time.": "人工确认使用 DSH 原生授权弹窗。DSH 会话的审批策略仍然生效：为 never 时，需要授权的操作会被直接拒绝。下方超时只用于撤销等待过久的请求。",
       "Approval timeout (seconds)": "确认超时（秒）",
       "Save a redacted output summary in audit": "在审计中保存脱敏后的输出摘要",
       "Approval settings": "审批设置",
@@ -126,6 +126,7 @@ window.__ModuleLoader__.load({
       "Approval: {source}": "审批：{source}",
       "Approval: policy": "审批：策略",
       "human": "人工",
+      "DSH host": "DSH 宿主",
       "auto": "自动",
       "policy": "策略",
       "ai": "自动预审",
@@ -314,7 +315,6 @@ window.__ModuleLoader__.load({
       ".dro-tab:hover{color:var(--dsw-alias-label-primary);}",
       ".dro-tab.on{color:var(--dsw-alias-label-primary);font-weight:600;border-bottom-color:var(--dsw-alias-brand-primary);}",
       ".dro-count{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:19px;padding:0 6px;border-radius:999px;box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1;font-variant-numeric:tabular-nums;}",
-      ".dro-count.warn{background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 18%,transparent);color:var(--dsw-alias-state-warn-primary);}",
       ".dro-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;}",
       ".dro-search{position:relative;flex:1 1 210px;min-width:170px;}",
       ".dro-search .dro-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--dsw-alias-label-secondary);pointer-events:none;}",
@@ -407,12 +407,6 @@ window.__ModuleLoader__.load({
       ".dro-context-item{appearance:none;display:flex;align-items:center;width:100%;padding:6px 9px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;line-height:1.45;text-align:left;cursor:pointer;white-space:nowrap;}",
       ".dro-context-item:hover:not(:disabled),.dro-context-item:focus-visible{background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);outline:none;}",
       ".dro-context-item:disabled{opacity:.42;cursor:default;}",
-      ".dro-approval{border-color:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 55%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 6%,var(--dsw-alias-bg-layer-1));padding:15px 16px;margin-bottom:12px;}",
-      ".dro-approval-title{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:650;line-height:1.5;color:var(--dsw-alias-state-warn-primary);}",
-      ".dro-approval-sub{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);margin-top:4px;}",
-      ".dro-approval .dro-pre{background:var(--dsw-alias-bg-layer-1);}",
-      ".dro-approval-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}",
-      ".dro-approval-reason{font-size:12px;line-height:1.55;color:var(--dsw-alias-label-primary);margin-top:9px;overflow-wrap:anywhere;}",
       ".dro-backdrop{position:fixed;inset:0;z-index:10040;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-bg-base) 68%,transparent);backdrop-filter:blur(4px);}",
       ".dro-dialog{width:min(760px,100%);max-height:min(90vh,920px);display:flex;flex-direction:column;overflow:hidden;border-radius:16px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);box-shadow:0 24px 70px color-mix(in srgb,var(--dsw-alias-label-primary) 22%,transparent);}",
       ".dro-dialog.small{width:min(480px,100%);}",
@@ -432,11 +426,6 @@ window.__ModuleLoader__.load({
       ".dro-help{margin:0 0 14px;font-size:12px;line-height:1.65;color:var(--dsw-alias-label-secondary);}",
       ".dro-divider{grid-column:1/-1;height:1px;background:var(--dsw-alias-border-l1);margin:2px 0;}",
       ".dro-form-section{grid-column:1/-1;font-size:11px;line-height:1.5;font-weight:650;letter-spacing:.05em;text-transform:uppercase;color:var(--dsw-alias-label-secondary);margin-top:2px;}",
-      ".dro-toast{position:fixed;right:20px;bottom:22px;z-index:10050;width:min(350px,calc(100vw - 32px));display:flex;align-items:flex-start;gap:10px;padding:12px 13px;box-sizing:border-box;border-radius:13px;border:1px solid color-mix(in srgb,var(--dsw-alias-state-warn-primary) 45%,var(--dsw-alias-border-l1));background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);box-shadow:0 16px 45px color-mix(in srgb,var(--dsw-alias-label-primary) 20%,transparent);pointer-events:auto;}",
-      ".dro-toast-icon{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none;color:var(--dsw-alias-state-warn-primary);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary) 13%,transparent);}",
-      ".dro-toast-main{flex:1;min-width:0;}",
-      ".dro-toast-title{font-size:12.5px;line-height:1.5;font-weight:650;}",
-      ".dro-toast-sub{font-size:11.5px;line-height:1.55;color:var(--dsw-alias-label-secondary);margin-top:2px;overflow-wrap:anywhere;}",
       ".dro-sidepanel .dro-shell{padding:14px 12px 52px;max-width:none;}",
       ".dro-sidepanel .dro-header{gap:9px;margin-bottom:13px;flex-wrap:nowrap;}",
       ".dro-sidepanel .dro-logo{width:32px;height:32px;border-radius:9px;}",
@@ -463,10 +452,9 @@ window.__ModuleLoader__.load({
       ".dro-header-trigger{appearance:none;display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:color-mix(in srgb,var(--dsw-alias-bg-layer-1) 65%,transparent);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:1;cursor:pointer;white-space:nowrap;flex:none;}",
       ".dro-header-trigger:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);}",
       ".dro-header-trigger:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent);outline-offset:1px;}",
-      ".dro-header-pending{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:var(--dsw-alias-state-error-primary);color:var(--dsw-alias-bg-base);font-size:9px;font-weight:700;line-height:1;}",
       "@keyframes droPulse{0%,100%{opacity:1;transform:scale(1);}50%{opacity:.5;transform:scale(.85);}}",
       "@keyframes droSpin{to{transform:rotate(360deg);}}",
-      "@media (max-width:720px){.dro-shell{padding:20px 14px 54px;}.dro-header{align-items:flex-start;flex-wrap:wrap;}.dro-head-actions{margin-left:0;width:100%;}.dro-conn{flex-wrap:wrap;gap:10px;}.dro-conn-actions{width:100%;justify-content:flex-start;padding-left:60px;box-sizing:border-box;}.dro-form-grid{grid-template-columns:minmax(0,1fr);}.dro-backdrop{padding:10px;}.dro-dialog{max-height:94vh;border-radius:13px;}.dro-dialog-head,.dro-dialog-body,.dro-dialog-foot{padding-left:15px;padding-right:15px;}.dro-toast{right:12px;bottom:12px;}.dro-op-actions{width:100%;justify-content:flex-start;padding-left:17px;box-sizing:border-box;}.dro-op-head{flex-wrap:wrap;}}",
+      "@media (max-width:720px){.dro-shell{padding:20px 14px 54px;}.dro-header{align-items:flex-start;flex-wrap:wrap;}.dro-head-actions{margin-left:0;width:100%;}.dro-conn{flex-wrap:wrap;gap:10px;}.dro-conn-actions{width:100%;justify-content:flex-start;padding-left:60px;box-sizing:border-box;}.dro-form-grid{grid-template-columns:minmax(0,1fr);}.dro-backdrop{padding:10px;}.dro-dialog{max-height:94vh;border-radius:13px;}.dro-dialog-head,.dro-dialog-body,.dro-dialog-foot{padding-left:15px;padding-right:15px;}.dro-op-actions{width:100%;justify-content:flex-start;padding-left:17px;box-sizing:border-box;}.dro-op-head{flex-wrap:wrap;}}",
       "@media (max-width:640px){.dro-header-trigger-label{display:none;}}",
       "@media (prefers-reduced-motion:reduce){.dro-dot.running{animation:none;}.dro-btn{transition:none;}}",
     ].join("\n");
@@ -1254,46 +1242,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function ApprovalCard(props) {
-      const t = props.t;
-      const entry = props.entry;
-      const lang = props.lang;
-      const [busy, setBusy] = React.useState(false);
-      const [error, setError] = React.useState("");
-
-      async function decide(allow) {
-        if (busy) return;
-        setBusy(true);
-        setError("");
-        const res = await api("approve", { id: entry.id, allow }, { timeoutMs: 15000 });
-        setBusy(false);
-        if (!res.ok) {
-          setError(res.error || t("Request failed"));
-          return;
-        }
-        if (res.state) acceptState(res.state);
-        flash("success", allow ? t("Approved once.") : t("Denied."));
-      }
-
-      return h(
-        "div",
-        { className: "dro-card dro-approval", role: "alert" },
-        h("div", { className: "dro-approval-title" }, h(Icon, { name: "warning", size: 17 }), t("Confirmation required")),
-        h("div", { className: "dro-approval-sub" }, `${entry.connectionName || entry.connectionId} · ${kindLabel(entry.kind)} · ${entry.readOnly ? t("read-only") : t("write operation")}`),
-        h("div", { className: "dro-op-summary", style: { marginTop: 8 } }, entry.summary),
-        entry.reason ? h("div", { className: "dro-approval-reason" }, h("strong", null, t("Approval reason") + ": "), entry.reason) : null,
-        h("pre", { className: "dro-pre", "aria-label": t("Command") }, entry.command || "—"),
-        h("div", { className: "dro-op-meta" }, h(Icon, { name: "clock", size: 13 }), t("requested {time}", { time: formatTime(entry.createdAt, lang) }), h("span", null, "·"), t("expires {time}", { time: formatTime(entry.expiresAt, lang) })),
-        error ? h("div", { className: "dro-notice error", style: { marginTop: 10, marginBottom: 0 }, role: "alert" }, error) : null,
-        h(
-          "div",
-          { className: "dro-approval-actions" },
-          h("button", { type: "button", className: "dro-btn primary", disabled: busy, onClick: () => decide(true) }, h(Icon, { name: "check", size: 15 }), t("Allow once")),
-          h("button", { type: "button", className: "dro-btn danger", disabled: busy, onClick: () => decide(false) }, h(Icon, { name: "close", size: 14 }), t("Deny"))
-        )
-      );
-    }
-
     function OperationRow(props) {
       const t = props.t;
       const lang = props.lang;
@@ -1309,7 +1257,7 @@ window.__ModuleLoader__.load({
       const duration = op.startedAt ? Math.max(0, (op.finishedAt || Date.now()) - op.startedAt) : 0;
       const approvalSource = op.approvalSource
         ? t("Approval: {source}", {
-            source: op.approvalSource === "ai" ? t("auto") : op.approvalSource === "human" ? t("human") : t("policy"),
+            source: op.approvalSource === "ai" ? t("auto") : op.approvalSource === "human" ? t("human") : op.approvalSource === "host" ? t("DSH host") : t("policy"),
           })
         : "";
       const autoReview = op.autoReviewDecision ? t("Auto review") + ": " + reviewDecisionLabel(op.autoReviewDecision, t) : "";
@@ -1536,7 +1484,6 @@ window.__ModuleLoader__.load({
       const t = props.t;
       const snapshot = props.snapshot || {};
       const operations = Array.isArray(snapshot.operations) ? snapshot.operations : [];
-      const pending = Array.isArray(snapshot.pendingApprovals) ? snapshot.pendingApprovals : [];
       const audit = Array.isArray(snapshot.audit) ? snapshot.audit : [];
       const [clearing, setClearing] = React.useState(false);
       const [confirming, setConfirming] = React.useState(false);
@@ -1596,18 +1543,11 @@ window.__ModuleLoader__.load({
       }
 
       const hasFooter = finishedCount > 0 || audit.length > 0;
-      const showEmpty = operations.length === 0 && pending.length === 0;
+      const showEmpty = operations.length === 0;
 
       return h(
         "div",
         null,
-        pending.length
-          ? h(
-              "section",
-              { "aria-label": t("Needs confirmation") },
-              ...pending.map((entry) => h(ApprovalCard, { key: entry.id, entry, t, lang: props.lang }))
-            )
-          : null,
         showEmpty
           ? h(EmptyState, { icon: "clock", title: t("No operations yet"), description: t("Operations made by the agent through the Remote Ops tools appear here.") })
           : operations.length > 0
@@ -1723,7 +1663,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "dro-form-grid" },
-          h("p", { className: "dro-help", style: { gridColumn: "1/-1", marginBottom: 0 } }, t("When confirmation is required, the tool waits for this panel. If no one decides before the timeout, the operation is not executed.")),
+          h("p", { className: "dro-help", style: { gridColumn: "1/-1", marginBottom: 0 } }, t("Human confirmation uses the DSH native approval prompt. The DSH session approval policy still applies: when it is never, operations requiring approval are rejected automatically. The timeout below cancels a pending request after that time.")),
           h(
             "div",
             { className: "dro-field full" },
@@ -1767,51 +1707,13 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function isRemoteOpsRightbarVisible(ctx) {
-      try {
-        if (!ctx || typeof ctx.get !== "function") return false;
-        const right = ctx.get("sidebarRight");
-        if (!right) return false;
-        const activeTab = typeof right.active === "function" ? right.active() : null;
-        const expanded = typeof right.isExpanded === "function" ? right.isExpanded() : true;
-        return expanded === true && Boolean(activeTab) && activeTab.kind === TAB_KIND;
-      } catch {
-        return false;
-      }
-    }
-
-    function openRemoteOpsRightbar(ctx, returnToConversation) {
+    function openRemoteOpsRightbar(ctx) {
       try {
         if (!ctx || typeof ctx.get !== "function") return false;
         const right = ctx.get("sidebarRight");
         if (!right || typeof right.openTab !== "function") return false;
-        const open = () => {
-          try {
-            right.openTab(TAB_KIND);
-            return true;
-          } catch (error) {
-            flash("error", String((error && error.message) || error));
-            return false;
-          }
-        };
-        if (returnToConversation) {
-          const layout = ctx.get("layout");
-          let onGlobalPanel = false;
-          try {
-            onGlobalPanel = Boolean(
-              layout && layout.panelInfo && typeof layout.panelInfo.getSnapshot === "function" &&
-              layout.panelInfo.getSnapshot().activePanelId !== null
-            );
-          } catch {
-            onGlobalPanel = false;
-          }
-          if (onGlobalPanel && layout && typeof layout.selectPanel === "function") {
-            layout.selectPanel(null);
-            window.setTimeout(open, 0);
-            return true;
-          }
-        }
-        return open();
+        right.openTab(TAB_KIND);
+        return true;
       } catch (error) {
         flash("error", String((error && error.message) || error));
         return false;
@@ -1821,7 +1723,6 @@ window.__ModuleLoader__.load({
     function RemoteOpsHeaderButton(props) {
       const ui = useUi();
       const t = makeT(ui.lang);
-      const pending = ui.snap && Array.isArray(ui.snap.pendingApprovals) ? ui.snap.pendingApprovals.length : 0;
       const label = t("Open Remote Ops panel");
       return h(
         "button",
@@ -1830,11 +1731,10 @@ window.__ModuleLoader__.load({
           className: "dro-header-trigger",
           title: label,
           "aria-label": label,
-          onClick: () => openRemoteOpsRightbar(props.ctx, false),
+          onClick: () => openRemoteOpsRightbar(props.ctx),
         },
         h(Icon, { name: "remote", size: 15 }),
-        h("span", { className: "dro-header-trigger-label" }, t("Remote Ops")),
-        pending > 0 ? h("span", { className: "dro-header-pending", "aria-hidden": true }, pending > 9 ? "9+" : String(pending)) : null
+        h("span", { className: "dro-header-trigger-label" }, t("Remote Ops"))
       );
     }
 
@@ -1850,7 +1750,6 @@ window.__ModuleLoader__.load({
       const ui = useUi();
       const t = makeT(ui.lang);
       const snapshot = ui.snap;
-      const pendingCount = snapshot && Array.isArray(snapshot.pendingApprovals) ? snapshot.pendingApprovals.length : 0;
       const operations = snapshot && Array.isArray(snapshot.operations) ? snapshot.operations : [];
       const connections = snapshot && Array.isArray(snapshot.connections) ? snapshot.connections : [];
       const [tab, setTab] = React.useState("operations");
@@ -1865,7 +1764,7 @@ window.__ModuleLoader__.load({
       }
 
       const tabs = [
-        { id: "operations", label: t("Operations"), count: operations.length, warn: pendingCount },
+        { id: "operations", label: t("Operations"), count: operations.length },
         { id: "connections", label: t("Connections"), count: connections.length },
       ];
 
@@ -1913,7 +1812,6 @@ window.__ModuleLoader__.load({
             h(
               "div",
               { className: "dro-head-actions" },
-              pendingCount > 0 ? h("span", { className: "dro-chip warn" }, h(Icon, { name: "warning", size: 12 }), t("{count} pending", { count: pendingCount })) : null,
               snapshot && snapshot.settings ? h("span", { className: "dro-chip" }, snapshot.settings.approvalApprover === "auto" ? t("Approval: auto") : t("Approval: human")) : null,
               h("button", { type: "button", className: "dro-btn", onClick: manualRefresh, disabled: refreshing, title: t("Refresh") }, h(Icon, { name: "refresh", size: 15 }), t("Refresh")),
               h("button", { type: "button", className: "dro-btn", onClick: () => setSettingsOpen(true), title: t("Settings") }, h(Icon, { name: "settings", size: 15 }), t("Settings"))
@@ -1956,45 +1854,14 @@ window.__ModuleLoader__.load({
                   onKeyDown: (event) => handleTabKeyDown(event, index),
                 },
                 item.label,
-                h("span", { className: "dro-count" + (item.warn ? " warn" : "") }, item.id === "operations" && item.warn > 0 ? item.warn : item.count)
+                h("span", { className: "dro-count" }, item.count)
               )
             )
           ),
-          pendingCount > 0 && tab !== "operations"
-            ? h(
-                "div",
-                { className: "dro-notice warn", role: "status" },
-                h(Icon, { name: "warning", size: 16 }),
-                h("div", { className: "dro-notice-main" }, t("{count} pending", { count: pendingCount }) + " · " + t("Needs confirmation")),
-                h("button", { type: "button", className: "dro-btn sm primary", onClick: () => setTab("operations") }, h(Icon, { name: "shield", size: 14 }), t("Review"))
-              )
-            : null,
           h("div", { role: "tabpanel", id: "dro-tabpanel-" + tab, "aria-labelledby": "dro-tab-" + tab }, body),
           settingsOpen && snapshot
             ? h(SettingsDialog, { settings: snapshot.settings, t, onClose: () => setSettingsOpen(false) })
             : null
-        )
-      );
-    }
-
-    function ApprovalToast(props) {
-      const ui = useUi();
-      const pending = ui.snap && Array.isArray(ui.snap.pendingApprovals) ? ui.snap.pendingApprovals : [];
-      const t = makeT(ui.lang);
-      const active = isRemoteOpsRightbarVisible(props.ctx);
-      if (!pending.length || active) return null;
-      const first = pending[0];
-      const open = () => openRemoteOpsRightbar(props.ctx, true);
-      return h(
-        "div",
-        { className: "dro-toast", role: "status", "aria-live": "polite" },
-        h("div", { className: "dro-toast-icon" }, h(Icon, { name: "warning", size: 18 })),
-        h(
-          "div",
-          { className: "dro-toast-main" },
-          h("div", { className: "dro-toast-title" }, t("{count} pending", { count: pending.length }) + " · " + t("Needs confirmation")),
-          h("div", { className: "dro-toast-sub" }, first.shortSummary || first.summary),
-          h("div", { style: { marginTop: 8 } }, h("button", { type: "button", className: "dro-btn sm primary", onClick: open }, t("Review")))
         )
       );
     }
@@ -2073,14 +1940,6 @@ window.__ModuleLoader__.load({
           { name: "conversation.session.header.actions", id: "remote-ops", order: 15 },
           function RemoteOpsHeaderSlot(props) {
             return h(RemoteOpsHeaderButton, { ...(props || {}), ctx });
-          }
-        )
-      );
-      ctx.slots.inject("shell.overlay", () =>
-        ctx.slots.register(
-          { name: "shell.overlay", id: "remote-ops-approval-toast", order: 80 },
-          function ApprovalToastSlot(props) {
-            return h(ApprovalToast, { ...(props || {}), ctx });
           }
         )
       );
