@@ -4,6 +4,8 @@
 状态：已实现并验证（2026-12-26）
 适用版本：DSH `0.3.0-rc.5`
 
+> 后续更新：自 [native-auto-review-delegation-design.md](./2026-12-26-native-auto-review-delegation-design.md) 起，DSH 权限预设为 `auto` 的会话跳过插件自动预审和人工确认，由 DSH 原生 Auto review 接管；非 Auto 会话仍按本文设计使用插件策略。
+
 ## 背景
 
 Remote Ops 当前自己实现了一整套人工确认通道：Host 端维护 `pendingApprovals` 和 HTTP `approve` 动作，Client 端在右侧栏绘制 `ApprovalCard`、顶部待确认数量、待确认提示和 `ApprovalToast`。这些交互与 DSH 原生的授权体验割裂，也不能复用宿主已有的授权展示、键盘操作和会话审计。

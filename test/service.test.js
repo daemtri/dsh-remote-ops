@@ -19,6 +19,7 @@ function makeHarness(extra = {}) {
   const ctx = {
     credentials,
     ...(extra.approval ? { approval: extra.approval } : {}),
+    ...(extra.permissionPresets ? { permissionPresets: extra.permissionPresets } : {}),
     ...(llm ? { llm, agentDefaultModel: { currentSelection: () => ({ provider: "test-provider", model: "test-model" }) } } : {}),
   };
   const service = createRemoteOpsService({
@@ -47,6 +48,17 @@ function createFakeApproval(outcome = "allowed-once") {
 
 function approvalContext(overrides = {}) {
   return { agent: { id: "session-test" }, callId: "call-test-1", ...overrides };
+}
+
+function createFakePermissionPresets(value = "default") {
+  const calls = [];
+  return {
+    calls,
+    current(session) {
+      calls.push(session);
+      return typeof value === "function" ? value(session) : value;
+    },
+  };
 }
 
 async function waitFor(predicate, timeoutMs = 1000) {
@@ -374,6 +386,123 @@ test("auto review escalates confirm and unavailable results to DSH native approv
     assert.equal(snapshot.operations[0].approvalDecision, "approve");
     service.dispose();
   }
+});
+
+test("Auto permission preset delegates writes to native Auto review without plugin review or approval", async () => {
+  const llm = createFakeLlm([]);
+  const approval = createFakeApproval();
+  const permissionPresets = createFakePermissionPresets("auto");
+  const { service, drivers } = makeHarness({ llm, approval, permissionPresets });
+  const saved = await service.saveConnection({ connection: sshConnectionInput });
+  const session = { id: "session-auto" };
+  const context = approvalContext({ agent: { id: "agent-auto", session } });
+  service.updateSettings({ approvalApprover: "auto", approvalScope: "all" });
+  const result = await service.executeAction(
+    "ssh_exec",
+    { connectionId: saved.connection.id, command: "touch /tmp/native-auto" },
+    context
+  );
+  assert.equal(result.ok, true, result.text);
+  assert.equal(result.status, "ok");
+  assert.equal(llm.calls.length, 0);
+  assert.equal(approval.calls.length, 0);
+  assert.equal(permissionPresets.calls.length, 1);
+  assert.equal(permissionPresets.calls[0], session);
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 1);
+  const snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.operations[0].approvalSource, "dsh-auto");
+  assert.equal(snapshot.operations[0].approvalDecision, "approve");
+  assert.equal(snapshot.operations[0].approvalApprover, "dsh-auto");
+  assert.equal(snapshot.operations[0].approvalReason, "Authorized by DSH native Auto review before tool execution.");
+  assert.equal(snapshot.operations[0].autoReviewDecision, "");
+  assert.equal(snapshot.audit[0].approvalSource, "dsh-auto");
+  assert.equal(snapshot.audit[0].approvalApprover, "dsh-auto");
+  service.dispose();
+});
+
+test("Auto permission preset also skips plugin human confirmation", async () => {
+  const llm = createFakeLlm([]);
+  const approval = createFakeApproval();
+  const permissionPresets = createFakePermissionPresets("auto");
+  const { service, drivers } = makeHarness({ llm, approval, permissionPresets });
+  const saved = await service.saveConnection({ connection: sshConnectionInput });
+  service.updateSettings({ approvalApprover: "human", approvalScope: "writes" });
+  const result = await service.executeAction(
+    "ssh_exec",
+    { connectionId: saved.connection.id, command: "touch /tmp/native-auto-human" },
+    approvalContext({ agent: { id: "agent-auto-human", session: { id: "session-auto-human" } } })
+  );
+  assert.equal(result.ok, true, result.text);
+  assert.equal(llm.calls.length, 0);
+  assert.equal(approval.calls.length, 0);
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 1);
+  const snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.operations[0].approvalSource, "dsh-auto");
+  assert.equal(snapshot.operations[0].approvalDecision, "approve");
+  service.dispose();
+});
+
+test("non-Auto presets and failed preset lookups keep plugin approval behavior", async () => {
+  const llm = createFakeLlm(['{"decision":"approve","reason":"low risk"}']);
+  const approval = createFakeApproval();
+  const permissionPresets = createFakePermissionPresets("default");
+  const { service, drivers } = makeHarness({ llm, approval, permissionPresets });
+  const saved = await service.saveConnection({ connection: sshConnectionInput });
+  service.updateSettings({ approvalApprover: "auto", approvalScope: "all" });
+  const result = await service.executeAction(
+    "ssh_exec",
+    { connectionId: saved.connection.id, command: "touch /tmp/plugin-auto" },
+    approvalContext({ agent: { id: "agent-default", session: { id: "session-default" } } })
+  );
+  assert.equal(result.ok, true, result.text);
+  assert.equal(llm.calls.length, 1);
+  assert.equal(approval.calls.length, 0);
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 1);
+  assert.equal((await service.buildSnapshot()).operations[0].approvalSource, "ai");
+  service.dispose();
+
+  const failingPresets = createFakePermissionPresets(() => {
+    throw new Error("preset lookup failed");
+  });
+  const fallbackApproval = createFakeApproval("rejected");
+  const fallback = makeHarness({ approval: fallbackApproval, permissionPresets: failingPresets });
+  const fallbackSaved = await fallback.service.saveConnection({ connection: sshConnectionInput });
+  const fallbackResult = await fallback.service.executeAction(
+    "ssh_exec",
+    { connectionId: fallbackSaved.connection.id, command: "touch /tmp/plugin-fallback" },
+    approvalContext({ agent: { id: "agent-custom", session: { id: "session-custom" } } })
+  );
+  assert.equal(fallbackResult.status, "denied");
+  assert.equal(fallbackApproval.calls.length, 1);
+  assert.equal(fallback.drivers.calls.filter((call) => call.method === "exec").length, 0);
+  assert.equal((await fallback.service.buildSnapshot()).operations[0].approvalSource, "host");
+  fallback.service.dispose();
+});
+
+test("Auto permission preset does not bypass read-only connection enforcement", async () => {
+  const llm = createFakeLlm([]);
+  const approval = createFakeApproval();
+  const permissionPresets = createFakePermissionPresets("auto");
+  const { service, drivers } = makeHarness({ llm, approval, permissionPresets });
+  const saved = await service.saveConnection({
+    connection: { ...sshConnectionInput, readOnly: true, auth: "password", sshPassword: "pw" },
+  });
+  assert.equal(saved.ok, true, saved.error);
+  service.updateSettings({ approvalApprover: "auto", approvalScope: "all" });
+  const result = await service.executeAction(
+    "ssh_exec",
+    { connectionId: saved.connection.id, command: "rm -f /tmp/blocked-by-readonly" },
+    approvalContext({ agent: { id: "agent-readonly", session: { id: "session-readonly" } } })
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.status, "denied");
+  assert.match(result.text, /只读|read-only/i);
+  assert.equal(llm.calls.length, 0);
+  assert.equal(approval.calls.length, 0);
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
+  const snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.operations[0].approvalSource, "policy");
+  service.dispose();
 });
 
 test("database, Redis and S3 operations use saved credentials and an SSH tunnel when configured", async () => {

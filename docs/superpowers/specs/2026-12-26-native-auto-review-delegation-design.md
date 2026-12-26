@@ -1,7 +1,7 @@
 # DSH Remote Ops：Auto 会话委托给 DSH 原生 Auto review
 
 日期：2026-12-26
-状态：设计已确认，待实现
+状态：已实现并验证（2026-12-26）
 适用版本：DSH `0.3.0-rc.5`
 关联设计：[人工授权改用 DSH 原生能力](./2026-12-26-host-native-approval-design.md)
 
@@ -130,7 +130,7 @@ function isNativeAutoSession(context) {
 - 同一操作在非 Auto 预设下仍调用插件 LLM 审查（`ai` 来源）或原生人工授权（`human` / `host` 来源）。
 - `permissionPresets` 缺失、`current()` 抛错、Agent 无 session 时回退到插件策略。
 - Auto 预设下只读连接写操作仍被拒绝，驱动调用次数为 0。
-- 现有 33 个自动化测试全部通过，另加新测试；语法检查通过。
+- 全部 37 个自动化测试通过（包含新增 Auto 预设委托与回退测试）；语法检查通过。
 - 重新组合插件后，Client header 和右侧栏 tab 注册仍 active；不新增 `shell.overlay`。
 
 ## 已确认的取舍
