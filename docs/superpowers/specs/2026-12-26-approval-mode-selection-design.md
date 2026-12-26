@@ -1,7 +1,7 @@
 # DSH Remote Ops：设置中切换插件授权 / 系统授权
 
 日期：2026-12-26
-状态：设计已确认，待实现
+状态：已实现并验证（2026-12-26）
 适用版本：DSH `0.3.0-rc.5`
 
 ## 背景
@@ -156,6 +156,7 @@ ctx.approval.request({
 |---|---|
 | `lib/host/store.js` | `DEFAULT_SETTINGS.approvalMode = "plugin"`；归一化和 `setSettings` 支持该字段 |
 | `lib/host/service.js` | 创建操作记录 `approvalMode`；系统授权请求函数、结果映射、取消信号；插件模式逻辑不变；审计包含 `approvalMode` |
+| `lib/host/tools.js` | 把 `exec.agent` 和 `exec.callId` 传给 `executeAction`，供系统授权关联 Agent 与工具调用 |
 | `client.js` | 设置表单新增授权方式及按模式显示字段/帮助；头部 chip；操作流 `system` 来源标签；新增中英文文案 |
 | `test/service.test.js` | 系统授权成功/拒绝/取消/不可用/异常/无服务/无 Agent/只读/超时隔离/取消中止/模式切换测试；插件模式现有测试保持 |
 | `test/host.test.js` | 需要时增加 HTTP 设置保存 `approvalMode` 的测试 |
@@ -166,7 +167,7 @@ ctx.approval.request({
 
 ### 插件授权模式回归
 
-- 现有 29 个自动化测试全部通过。
+- 现有 29 个插件授权测试全部通过。
 - 插件弹窗、自动预审、超时、待确认记录、自建审批接口保持可用。
 
 ### 系统授权模式
@@ -187,6 +188,7 @@ ctx.approval.request({
 ### 其他
 
 - 语法检查、HTTP 设置往返测试、DSH 重新组合及 slot active 检查通过。
+- 总计 38 个自动化测试通过（新增 8 个系统授权服务测试和 1 个工具层转发测试）。
 - 原生授权卡片展示和点击在真实 DSH 中由宿主负责；本次自动化验证使用假 approval 服务，不修改用户 DSH 权限或审批策略。
 
 ## 已确认的取舍

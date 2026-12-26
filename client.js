@@ -113,6 +113,10 @@ window.__ModuleLoader__.load({
       "This removes all saved audit entries. This cannot be undone.": "这会删除全部已保存的审计记录，且无法恢复。",
       "Search audit…": "搜索审计记录…",
       "Writes only": "仅写操作",
+      "Authorization mode": "授权方式",
+      "Plugin approval": "插件授权",
+      "System approval": "系统授权",
+      "System approval sends every Remote Ops approval request to DSH's native approval service. The plugin does not run its automatic review, does not show its own approval card, and does not apply its timeout. Approval scope and read-only connection protection still apply. If DSH's approval policy is never, requests are rejected.": "系统授权会把 Remote Ops 的每一次授权请求交给 DSH 原生授权服务处理。插件不运行自己的自动预审、不显示插件授权卡片、也不使用插件超时；审批范围和只读连接保护仍然生效。如果 DSH 的审批策略为 never，请求会被直接拒绝。",
       "Approval approver": "审批人",
       "Human confirmation": "人工确认",
       "Automatic review": "自动预审",
@@ -123,11 +127,13 @@ window.__ModuleLoader__.load({
       "Approval settings": "审批设置",
       "Approval: human": "审批：人工",
       "Approval: auto": "审批：自动",
+      "Approval: system": "审批：系统",
       "Approval: {source}": "审批：{source}",
       "Approval: policy": "审批：策略",
       "human": "人工",
       "auto": "自动",
       "policy": "策略",
+      "system": "系统",
       "ai": "自动预审",
       "Review": "查看",
       "requires confirmation": "需要确认",
@@ -1309,7 +1315,7 @@ window.__ModuleLoader__.load({
       const duration = op.startedAt ? Math.max(0, (op.finishedAt || Date.now()) - op.startedAt) : 0;
       const approvalSource = op.approvalSource
         ? t("Approval: {source}", {
-            source: op.approvalSource === "ai" ? t("auto") : op.approvalSource === "human" ? t("human") : t("policy"),
+            source: op.approvalSource === "ai" ? t("auto") : op.approvalSource === "human" ? t("human") : op.approvalSource === "system" ? t("system") : t("policy"),
           })
         : "";
       const autoReview = op.autoReviewDecision ? t("Auto review") + ": " + reviewDecisionLabel(op.autoReviewDecision, t) : "";
@@ -1438,7 +1444,7 @@ window.__ModuleLoader__.load({
             h(
               "span",
               { className: "dro-stream-links" },
-              active && op.status !== "waiting_confirm"
+              active && (op.status !== "waiting_confirm" || op.approvalMode === "system")
                 ? h(
                     "button",
                     {
@@ -1677,6 +1683,7 @@ window.__ModuleLoader__.load({
       const t = props.t;
       const settings = props.settings || {};
       const [form, setForm] = React.useState(() => ({
+        approvalMode: settings.approvalMode === "system" ? "system" : "plugin",
         approvalApprover: settings.approvalApprover === "auto" ? "auto" : "human",
         approvalScope: settings.approvalScope === "all" ? "all" : "writes",
         approvalTimeoutSec: Number(settings.approvalTimeoutSec) || 60,
@@ -1684,6 +1691,7 @@ window.__ModuleLoader__.load({
       }));
       const [saving, setSaving] = React.useState(false);
       const [error, setError] = React.useState("");
+      const systemMode = form.approvalMode === "system";
 
       async function save() {
         if (saving) return;
@@ -1691,6 +1699,7 @@ window.__ModuleLoader__.load({
         setError("");
         const res = await api("updateSettings", {
           settings: {
+            approvalMode: form.approvalMode,
             approvalApprover: form.approvalApprover,
             approvalScope: form.approvalScope,
             approvalTimeoutSec: Number(form.approvalTimeoutSec) || 60,
@@ -1723,39 +1732,58 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "dro-form-grid" },
-          h("p", { className: "dro-help", style: { gridColumn: "1/-1", marginBottom: 0 } }, t("When confirmation is required, the tool waits for this panel. If no one decides before the timeout, the operation is not executed.")),
-          h(
-            "div",
-            { className: "dro-field full" },
-            h("p", { className: "dro-help", style: { marginBottom: 0 } }, t("Automatic review uses DSH's current default model to approve low-risk operations. Uncertain or unavailable reviews escalate to human confirmation."))
-          ),
           h(SelectField, {
-            label: t("Approval approver"),
-            value: form.approvalApprover,
+            label: t("Authorization mode"),
+            value: form.approvalMode,
             full: true,
             options: [
-              { value: "human", label: t("Human confirmation") },
-              { value: "auto", label: t("Automatic review") },
+              { value: "plugin", label: t("Plugin approval") },
+              { value: "system", label: t("System approval") },
             ],
-            onChange: (value) => setForm((prev) => ({ ...prev, approvalApprover: value })),
+            onChange: (value) => setForm((prev) => ({ ...prev, approvalMode: value })),
           }),
+          systemMode
+            ? h("p", { className: "dro-help", style: { gridColumn: "1/-1", marginBottom: 0 } }, t("System approval sends every Remote Ops approval request to DSH's native approval service. The plugin does not run its automatic review, does not show its own approval card, and does not apply its timeout. Approval scope and read-only connection protection still apply. If DSH's approval policy is never, requests are rejected."))
+            : h("p", { className: "dro-help", style: { gridColumn: "1/-1", marginBottom: 0 } }, t("When confirmation is required, the tool waits for this panel. If no one decides before the timeout, the operation is not executed.")),
+          systemMode
+            ? null
+            : h(
+                "div",
+                { className: "dro-field full" },
+                h("p", { className: "dro-help", style: { marginBottom: 0 } }, t("Automatic review uses DSH's current default model to approve low-risk operations. Uncertain or unavailable reviews escalate to human confirmation."))
+              ),
           h(SelectField, {
             label: t("Approval scope"),
             value: form.approvalScope,
+            full: systemMode,
             options: [
               { value: "writes", label: t("Writes only") },
               { value: "all", label: t("All operations") },
             ],
             onChange: (value) => setForm((prev) => ({ ...prev, approvalScope: value })),
           }),
-          h(TextField, {
-            label: t("Approval timeout (seconds)"),
-            type: "number",
-            min: 10,
-            max: 900,
-            value: form.approvalTimeoutSec,
-            onChange: (value) => setForm((prev) => ({ ...prev, approvalTimeoutSec: value })),
-          }),
+          systemMode
+            ? null
+            : h(SelectField, {
+                label: t("Approval approver"),
+                value: form.approvalApprover,
+                full: true,
+                options: [
+                  { value: "human", label: t("Human confirmation") },
+                  { value: "auto", label: t("Automatic review") },
+                ],
+                onChange: (value) => setForm((prev) => ({ ...prev, approvalApprover: value })),
+              }),
+          systemMode
+            ? null
+            : h(TextField, {
+                label: t("Approval timeout (seconds)"),
+                type: "number",
+                min: 10,
+                max: 900,
+                value: form.approvalTimeoutSec,
+                onChange: (value) => setForm((prev) => ({ ...prev, approvalTimeoutSec: value })),
+              }),
           h(CheckField, {
             label: t("Save a redacted output summary in audit"),
             checked: form.saveOutputSummary,
@@ -1914,7 +1942,7 @@ window.__ModuleLoader__.load({
               "div",
               { className: "dro-head-actions" },
               pendingCount > 0 ? h("span", { className: "dro-chip warn" }, h(Icon, { name: "warning", size: 12 }), t("{count} pending", { count: pendingCount })) : null,
-              snapshot && snapshot.settings ? h("span", { className: "dro-chip" }, snapshot.settings.approvalApprover === "auto" ? t("Approval: auto") : t("Approval: human")) : null,
+              snapshot && snapshot.settings ? h("span", { className: "dro-chip" }, snapshot.settings.approvalMode === "system" ? t("Approval: system") : snapshot.settings.approvalApprover === "auto" ? t("Approval: auto") : t("Approval: human")) : null,
               h("button", { type: "button", className: "dro-btn", onClick: manualRefresh, disabled: refreshing, title: t("Refresh") }, h(Icon, { name: "refresh", size: 15 }), t("Refresh")),
               h("button", { type: "button", className: "dro-btn", onClick: () => setSettingsOpen(true), title: t("Settings") }, h(Icon, { name: "settings", size: 15 }), t("Settings"))
             )

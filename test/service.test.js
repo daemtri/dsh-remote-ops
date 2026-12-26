@@ -1,4 +1,4 @@
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,6 +18,7 @@ function makeHarness(extra = {}) {
   const llm = extra.llm;
   const ctx = {
     credentials,
+    ...(extra.approval ? { approval: extra.approval } : {}),
     ...(llm ? { llm, agentDefaultModel: { currentSelection: () => ({ provider: "test-provider", model: "test-model" }) } } : {}),
   };
   const service = createRemoteOpsService({
@@ -31,6 +32,21 @@ function makeHarness(extra = {}) {
     ...extra.serviceOptions,
   });
   return { service, dataDir, credentials, drivers, ctx };
+}
+
+function createFakeApproval(outcome = "allowed-once") {
+  const calls = [];
+  return {
+    calls,
+    request(request) {
+      calls.push(request);
+      return Promise.resolve(typeof outcome === "function" ? outcome(request, calls.length) : outcome);
+    },
+  };
+}
+
+function approvalContext(overrides = {}) {
+  return { agent: { id: "session-test" }, callId: "call-test-1", ...overrides };
 }
 
 async function waitFor(predicate, timeoutMs = 1000) {
@@ -218,6 +234,273 @@ test("auto review escalates confirm and unavailable results to the human panel",
   }
 });
 
+test("system approval sends approval-needed writes to DSH and skips plugin review", async () => {
+  const llm = createFakeLlm([]);
+  const approval = createFakeApproval("allowed-once");
+  const { service, drivers } = makeHarness({ llm, approval });
+  const saved = await service.saveConnection({ connection: sshConnectionInput });
+  assert.equal(saved.ok, true, saved.error);
+  const updated = service.updateSettings({ approvalMode: "system", approvalApprover: "auto", approvalScope: "writes" });
+  assert.equal(updated.ok, true);
+  const context = approvalContext({ agent: { id: "agent-system" }, callId: "call-system-1" });
+  const result = await service.executeAction(
+    "ssh_exec",
+    { connectionId: saved.connection.id, command: "touch /tmp/system" },
+    context
+  );
+  assert.equal(result.ok, true, result.text);
+  assert.equal(result.status, "ok");
+  assert.equal(llm.calls.length, 0);
+  assert.equal(approval.calls.length, 1);
+  const request = approval.calls[0];
+  assert.equal(request.agent, context.agent);
+  assert.equal(request.toolName, "ssh_exec");
+  assert.equal(request.callId, "call-system-1");
+  assert.equal(request.signal instanceof AbortSignal, true);
+  assert.equal(request.signal.aborted, false);
+  assert.match(request.reason, /touch \/tmp\/system/);
+  assert.match(request.displayReason.en, /prod-ssh/);
+  assert.match(request.displayReason.zh, /命令预览/);
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 1);
+  const snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.pendingApprovals.length, 0);
+  assert.equal(snapshot.operations[0].approvalMode, "system");
+  assert.equal(snapshot.operations[0].approvalApprover, "system");
+  assert.equal(snapshot.operations[0].approvalSource, "system");
+  assert.equal(snapshot.operations[0].approvalDecision, "approve");
+  assert.equal(snapshot.operations[0].autoReviewDecision, "");
+  assert.equal(snapshot.audit[0].approvalMode, "system");
+  assert.equal(snapshot.audit[0].approvalSource, "system");
+  assert.equal(snapshot.audit[0].approvalApprover, "system");
+  service.dispose();
+});
+
+test("system approval rejections, cancellation and unavailable outcomes fail closed", async () => {
+  const cases = [
+    ["rejected", "denied", "deny"],
+    ["cancelled", "cancelled", "cancel"],
+    ["unavailable", "denied", "deny"],
+    ["unexpected", "denied", "deny"],
+  ];
+  for (const [outcome, expectedStatus, expectedDecision] of cases) {
+    const approval = createFakeApproval(outcome);
+    const { service, drivers } = makeHarness({ approval });
+    const saved = await service.saveConnection({ connection: sshConnectionInput });
+    service.updateSettings({ approvalMode: "system", approvalScope: "writes" });
+    const result = await service.executeAction(
+      "ssh_exec",
+      { connectionId: saved.connection.id, command: "touch /tmp/system-fail" },
+      approvalContext()
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.status, expectedStatus);
+    assert.equal(approval.calls.length, 1);
+    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
+    const snapshot = await service.buildSnapshot();
+    assert.equal(snapshot.pendingApprovals.length, 0);
+    assert.equal(snapshot.operations[0].approvalSource, "system");
+    assert.equal(snapshot.operations[0].approvalDecision, expectedDecision);
+    assert.equal(snapshot.audit[0].status, expectedStatus);
+    assert.equal(snapshot.audit[0].approvalMode, "system");
+    service.dispose();
+  }
+});
+
+test("system approval fails closed without a service or agent, or when the host throws", async () => {
+  {
+    const { service, drivers } = makeHarness();
+    const saved = await service.saveConnection({ connection: sshConnectionInput });
+    service.updateSettings({ approvalMode: "system", approvalScope: "writes" });
+    const result = await service.executeAction(
+      "ssh_exec",
+      { connectionId: saved.connection.id, command: "touch /tmp/system-no-service" },
+      approvalContext()
+    );
+    assert.equal(result.status, "denied");
+    assert.match(result.text, /DSH/);
+    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
+    const snapshot = await service.buildSnapshot();
+    assert.equal(snapshot.operations[0].approvalSource, "system");
+    assert.equal(snapshot.operations[0].approvalDecision, "deny");
+    service.dispose();
+  }
+  {
+    const approval = createFakeApproval();
+    const { service, drivers } = makeHarness({ approval });
+    const saved = await service.saveConnection({ connection: sshConnectionInput });
+    service.updateSettings({ approvalMode: "system", approvalScope: "writes" });
+    const result = await service.executeAction(
+      "ssh_exec",
+      { connectionId: saved.connection.id, command: "touch /tmp/system-no-agent" },
+      { callId: "call-no-agent" }
+    );
+    assert.equal(result.status, "denied");
+    assert.match(result.text, /DSH/);
+    assert.equal(approval.calls.length, 0);
+    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
+    service.dispose();
+  }
+  {
+    const approval = createFakeApproval(() => {
+      throw new Error("host boom");
+    });
+    const { service, drivers } = makeHarness({ approval });
+    const saved = await service.saveConnection({ connection: sshConnectionInput });
+    service.updateSettings({ approvalMode: "system", approvalScope: "writes" });
+    const result = await service.executeAction(
+      "ssh_exec",
+      { connectionId: saved.connection.id, command: "touch /tmp/system-host-throws" },
+      approvalContext()
+    );
+    assert.equal(result.status, "denied");
+    assert.match(result.text, /host boom/);
+    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
+    service.dispose();
+  }
+});
+
+test("cancelling an operation aborts the system approval request without executing", async () => {
+  const calls = [];
+  const approval = {
+    request(request) {
+      calls.push(request);
+      return new Promise((resolve) => {
+        if (request.signal.aborted) resolve("cancelled");
+        else request.signal.addEventListener("abort", () => resolve("cancelled"), { once: true });
+      });
+    },
+  };
+  const { service, drivers } = makeHarness({ approval });
+  const saved = await service.saveConnection({ connection: sshConnectionInput });
+  service.updateSettings({ approvalMode: "system", approvalScope: "writes" });
+  const pending = service.executeAction(
+    "ssh_exec",
+    { connectionId: saved.connection.id, command: "touch /tmp/system-cancel" },
+    approvalContext()
+  );
+  await waitFor(() => calls.length === 1);
+  let snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.operations[0].status, "waiting_confirm");
+  assert.equal(snapshot.pendingApprovals.length, 0);
+  assert.equal(service.cancelOperation({ id: snapshot.operations[0].id }).ok, true);
+  const result = await pending;
+  assert.equal(result.status, "cancelled");
+  assert.equal(calls[0].signal.aborted, true);
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
+  snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.operations[0].approvalSource, "system");
+  assert.equal(snapshot.operations[0].approvalDecision, "cancel");
+  assert.equal(snapshot.audit[0].status, "cancelled");
+  service.dispose();
+});
+
+test("plugin approval timeout does not apply to system approval", async () => {
+  const calls = [];
+  let resolveApproval;
+  const approval = {
+    request(request) {
+      calls.push(request);
+      return new Promise((resolve) => {
+        resolveApproval = resolve;
+      });
+    },
+  };
+  const { service, drivers } = makeHarness({ approval });
+  const saved = await service.saveConnection({ connection: sshConnectionInput });
+  service.updateSettings({ approvalMode: "system", approvalScope: "writes", approvalTimeoutSec: 60 });
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const pending = service.executeAction(
+      "ssh_exec",
+      { connectionId: saved.connection.id, command: "touch /tmp/system-no-timeout" },
+      approvalContext()
+    );
+    assert.equal(calls.length, 1);
+    mock.timers.tick(60_000);
+    assert.equal(calls[0].signal.aborted, false);
+    const waiting = await service.buildSnapshot();
+    assert.equal(waiting.operations[0].status, "waiting_confirm");
+    assert.equal(waiting.pendingApprovals.length, 0);
+    resolveApproval("allowed-once");
+    const result = await pending;
+    assert.equal(result.ok, true, result.text);
+    assert.equal(calls[0].signal.aborted, false);
+    assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 1);
+    const snapshot = await service.buildSnapshot();
+    assert.equal(snapshot.operations[0].status, "ok");
+    assert.equal(snapshot.operations[0].approvalSource, "system");
+  } finally {
+    mock.timers.reset();
+    service.dispose();
+  }
+});
+
+test("system approval follows plugin scope and only asks for operations in scope", async () => {
+  const approval = createFakeApproval("allowed-once");
+  const { service, drivers } = makeHarness({ approval });
+  const saved = await service.saveConnection({ connection: sshConnectionInput });
+  service.updateSettings({ approvalMode: "system", approvalScope: "writes" });
+  const context = approvalContext();
+  const read = await service.executeAction("ssh_exec", { connectionId: saved.connection.id, command: "ls -la /tmp" }, context);
+  assert.equal(read.ok, true, read.text);
+  assert.equal(approval.calls.length, 0);
+  const write = await service.executeAction("ssh_exec", { connectionId: saved.connection.id, command: "touch /tmp/system-scope" }, context);
+  assert.equal(write.ok, true, write.text);
+  assert.equal(approval.calls.length, 1);
+  service.updateSettings({ approvalScope: "all" });
+  const readAgain = await service.executeAction("ssh_exec", { connectionId: saved.connection.id, command: "ls -la /tmp" }, context);
+  assert.equal(readAgain.ok, true, readAgain.text);
+  assert.equal(approval.calls.length, 2);
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 3);
+  const snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.operations[0].approvalSource, "system");
+  service.dispose();
+});
+
+test("system approval still rejects read-only connection writes without asking the host", async () => {
+  const approval = createFakeApproval("allowed-once");
+  const { service, drivers } = makeHarness({ approval });
+  const saved = await service.saveConnection({
+    connection: { ...sshConnectionInput, readOnly: true, auth: "password", sshPassword: "pw" },
+  });
+  assert.equal(saved.ok, true, saved.error);
+  service.updateSettings({ approvalMode: "system", approvalScope: "all" });
+  const result = await service.executeAction(
+    "ssh_exec",
+    { connectionId: saved.connection.id, command: "rm -f /tmp/blocked-system-readonly" },
+    approvalContext()
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.status, "denied");
+  assert.match(result.text, /只读|read-only/i);
+  assert.equal(approval.calls.length, 0);
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 0);
+  const snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.operations[0].approvalSource, "policy");
+  assert.equal(snapshot.operations[0].approvalMode, "system");
+  service.dispose();
+});
+
+test("switching back to plugin approval restores plugin confirmation", async () => {
+  const { service, drivers } = makeHarness();
+  const saved = await service.saveConnection({ connection: sshConnectionInput });
+  service.updateSettings({ approvalMode: "system", approvalScope: "writes" });
+  service.updateSettings({ approvalMode: "plugin", approvalApprover: "human", approvalScope: "writes", approvalTimeoutSec: 30 });
+  const pending = service.executeAction("ssh_exec", { connectionId: saved.connection.id, command: "touch /tmp/back-to-plugin" });
+  await waitFor(async () => (await service.buildSnapshot()).pendingApprovals.length === 1);
+  let snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.settings.approvalMode, "plugin");
+  assert.equal(snapshot.operations[0].approvalMode, "plugin");
+  service.decideApproval({ id: snapshot.pendingApprovals[0].id, allow: true });
+  const result = await pending;
+  assert.equal(result.ok, true, result.text);
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 1);
+  snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.operations[0].approvalSource, "human");
+  assert.equal(snapshot.audit[0].approvalMode, "plugin");
+  service.dispose();
+});
+
 test("database, Redis and S3 operations use saved credentials and an SSH tunnel when configured", async () => {
   const { service, drivers, credentials } = makeHarness();
   const ssh = await service.saveConnection({ connection: sshConnectionInput });
@@ -314,13 +597,16 @@ test("testConnection probes the selected protocol and returns a safe result", as
 test("settings, audit clearing and operation clearing behave as expected", async () => {
   const { service } = makeHarness();
   const saved = await service.saveConnection({ connection: sshConnectionInput });
-  service.updateSettings({ approvalApprover: "auto", approvalScope: "all", approvalTimeoutSec: 30, saveOutputSummary: false });
   let snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.settings.approvalMode, "plugin");
+  service.updateSettings({ approvalMode: "system", approvalApprover: "auto", approvalScope: "all", approvalTimeoutSec: 30, saveOutputSummary: false });
+  snapshot = await service.buildSnapshot();
+  assert.equal(snapshot.settings.approvalMode, "system");
   assert.equal(snapshot.settings.approvalApprover, "auto");
   assert.equal(snapshot.settings.approvalScope, "all");
   assert.equal(snapshot.settings.approvalTimeoutSec, 30);
   assert.equal(snapshot.settings.saveOutputSummary, false);
-  service.updateSettings({ approvalApprover: "human", approvalScope: "writes" });
+  service.updateSettings({ approvalMode: "plugin", approvalApprover: "human", approvalScope: "writes" });
   await service.executeAction("ssh_exec", { connectionId: saved.connection.id, command: "ls" });
   snapshot = await service.buildSnapshot();
   assert.equal(snapshot.audit.length, 1);

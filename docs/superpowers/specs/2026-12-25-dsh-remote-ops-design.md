@@ -53,6 +53,7 @@
   - `approvalPolicy(globalApprover, globalScope, connectionScope, operationNeedsApproval)` 与参考实现保持一致。
   - 人工确认创建 Host 内存待确认记录，工具等待面板 `approve` 请求；超时/取消/拒绝均终止操作并记录审计。
   - 自动预审调用 DSH 默认模型，只能输出 `approve` 或 `confirm`；任何失败都升级人工，不替用户拒绝。
+  - 设置中可选择授权方式：`plugin`（默认，上述插件人工确认/自动预审/超时流程）或 `system`（所有插件发起的授权请求交给 DSH `ctx.approval.request`；插件不预审、不保存待确认记录、不显示自建卡片、不使用插件超时，保留审批范围与只读连接保护）。系统授权结果为 `allowed-once` 才执行，操作和审计来源记为 `system`。
   - DSH 自身的工具审批策略仍会先于/独立于插件策略执行。
 - 错误信息移除已知敏感值；审计摘要与命令脱敏；`s3_presign` 的 URL 在工具结果中原样返回，但审计摘要仍脱敏。
 
@@ -67,7 +68,7 @@
 
 ## 测试与验收
 
-- 单元：分类器、格式化、连接校验、审批解析、存储脱敏、工具注册、凭据/元数据保存删除、只读拒绝、人工审批超时/允许/拒绝、驱动错误脱敏与响应归一化。
+- 单元：分类器、格式化、连接校验、审批解析、存储脱敏、工具注册、凭据/元数据保存删除、只读拒绝、人工审批超时/允许/拒绝、系统授权允许/拒绝/取消/不可用、Auto 以外的授权方式切换、驱动错误脱敏与响应归一化。
 - 模拟驱动集成：Host 服务执行 SSH/SQL/Redis/S3 操作，验证结果、审计、取消、连接自动解析。
 - 真实依赖：用 fake 客户端测试各 Node 驱动接口；若本机无数据库/Redis 服务，说明仅完成协议库单元与注入测试，不宣称实网端到端验证。
 - DSH 实机：安装 bundle，检查 Config/工具列表/客户端 slot，打开面板创建/测试连接（如具备可连服务），确认无控制台 slot 崩溃；做一次 UI 审查。
@@ -75,7 +76,7 @@
 
 ## 实施后验证记录
 
-- `npm test`：29 个用例全部通过（含默认 AWS SDK 离线预签名测试、DB/Redis 连接阶段即超时/取消的回归）。
+- `npm test`：38 个用例全部通过（含默认 AWS SDK 离线预签名测试、DB/Redis 连接阶段即超时/取消的回归、系统授权链路与插件授权回归）。
 - 使用真实驱动对本地协议 mock 做冒烟：`ssh2` 完成 probe 与 exec（含非零退出码）；node-redis 完成 PING/GET/SET；AWS SDK v3 完成 list/stat/range-read/write/delete。MySQL/PostgreSQL 仅经注入工厂测试。
 - DSH 实机：`plugin_manager install_bundle` 安装本地目录并链接到 desktop profile；修复可选服务读取方式后重新组合，entry `include:remote-ops` 为 `active`；13 个工具出现在 Live Tool 列表；`remote_list_connections` 实机调用成功，并且已通过 SSH 对用户配置的一台测试服务器执行只读测试命令。界面根据用户反馈改为右侧栏：Client 的 `sidebar.right.pane.tab`（key `dsh-remote-ops`）、`conversation.session.header.actions`（id `remote-ops`）和 `shell.overlay` 注册均为 active；旧 `sidebar.panellist`、`main` 注册均已移除。
 - 视觉验证：本机 CUA 的 `getApp` 多次超时，Playwright 新会话被 DSH 登录页以 401 拒绝（未尝试读取或绕过用户凭据）。因此未取得面板截图，未验证真实页面的渲染、明暗主题与交互点击；已通过代码级 UI 审查（由独立 reviewer 子代理完成）检查。

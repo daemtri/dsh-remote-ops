@@ -132,6 +132,7 @@ test("HTTP state and connection endpoints round-trip without returning secrets",
   assert.equal(empty.status, 200);
   assert.equal(empty.json.ok, true);
   assert.equal(empty.json.state.connections.length, 0);
+  assert.equal(empty.json.state.settings.approvalMode, "plugin");
   assert.equal(empty.json.state.settings.approvalApprover, "human");
 
   const saved = await invoke(handler, { action: "saveConnection", connection: sshConnectionInput });
@@ -151,8 +152,9 @@ test("HTTP state and connection endpoints round-trip without returning secrets",
   const tested = await invoke(handler, { action: "testConnection", connection: { id: connectionId, ...saved.json.connection } });
   assert.equal(tested.json.ok, true, tested.json.error);
 
-  const updated = await invoke(handler, { action: "updateSettings", settings: { approvalApprover: "auto", approvalScope: "all" } });
+  const updated = await invoke(handler, { action: "updateSettings", settings: { approvalMode: "system", approvalApprover: "auto", approvalScope: "all" } });
   assert.equal(updated.json.ok, true);
+  assert.equal(updated.json.state.settings.approvalMode, "system");
   assert.equal(updated.json.state.settings.approvalApprover, "auto");
 
   const cleared = await invoke(handler, { action: "clearAudit" });
@@ -195,5 +197,46 @@ test("tools delegate through the service and enforce read-only policy", async ()
   const invalid = await byName.get("db_query").execute({}, { signal: new AbortController().signal });
   assert.equal(invalid.ok, false);
   assert.match(invalid.text, /connectionId/);
+  service.dispose();
+});
+
+test("agent tools forward the caller agent and call id to system approval", async () => {
+  const credentials = createFakeCredentials();
+  const drivers = createFakeDrivers();
+  const calls = [];
+  const approval = {
+    request(request) {
+      calls.push(request);
+      return Promise.resolve("allowed-once");
+    },
+  };
+  const service = createRemoteOpsService({
+    ctx: { credentials, approval },
+    credentials,
+    dataDir: tempDir(),
+    sshDriver: drivers.ssh,
+    dbDriver: drivers.db,
+    redisDriver: drivers.redis,
+    s3Driver: drivers.s3,
+  });
+  const tools = createRemoteOpsTools({}, service);
+  const sshExec = tools.find((tool) => tool.name === "ssh_exec");
+  const saved = await service.saveConnection({
+    connection: { ...sshConnectionInput, readOnly: false, auth: "password", sshPassword: "pw" },
+  });
+  assert.equal(saved.ok, true, saved.error);
+  const updated = service.updateSettings({ approvalMode: "system", approvalScope: "writes" });
+  assert.equal(updated.ok, true);
+  const agent = { id: "agent-tool-test" };
+  const result = await sshExec.execute(
+    { connectionId: saved.connection.id, command: "touch /tmp/tool-system-approval" },
+    { agent, callId: "call-tool-1", signal: new AbortController().signal }
+  );
+  assert.equal(result.ok, true, result.text);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].agent, agent);
+  assert.equal(calls[0].callId, "call-tool-1");
+  assert.equal(calls[0].toolName, "ssh_exec");
+  assert.equal(drivers.calls.filter((call) => call.method === "exec").length, 1);
   service.dispose();
 });
