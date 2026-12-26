@@ -118,7 +118,6 @@ window.__ModuleLoader__.load({
       "Automatic review": "自动预审",
       "Automatic review uses DSH's current default model to approve low-risk operations. Uncertain or unavailable reviews escalate to human confirmation.": "自动预审使用 DSH 当前默认模型尝试批准低风险操作；结果不确定或不可用时升级为人工确认。",
       "Human confirmation uses the DSH native approval prompt. The DSH session approval policy still applies: when it is never, operations requiring approval are rejected automatically. The timeout below cancels a pending request after that time.": "人工确认使用 DSH 原生授权弹窗。DSH 会话的审批策略仍然生效：为 never 时，需要授权的操作会被直接拒绝。下方超时只用于撤销等待过久的请求。",
-      "When the DSH session permission preset is Auto, DSH's native Auto review handles authorization before the tool runs. Remote Ops skips its own automatic review, human confirmation and timeout in that session; read-only connection enforcement still applies.": "当 DSH 当前会话的权限预设为 Auto 时，DSH 原生 Auto review 会在工具执行前接管授权。该会话中 Remote Ops 会跳过自己的自动预审、人工确认和超时设置；只读连接限制仍然生效。",
       "Approval timeout (seconds)": "确认超时（秒）",
       "Save a redacted output summary in audit": "在审计中保存脱敏后的输出摘要",
       "Approval settings": "审批设置",
@@ -128,7 +127,6 @@ window.__ModuleLoader__.load({
       "Approval: policy": "审批：策略",
       "human": "人工",
       "DSH host": "DSH 宿主",
-      "DSH Auto": "DSH Auto 审查",
       "auto": "自动",
       "policy": "策略",
       "ai": "自动预审",
@@ -1259,7 +1257,7 @@ window.__ModuleLoader__.load({
       const duration = op.startedAt ? Math.max(0, (op.finishedAt || Date.now()) - op.startedAt) : 0;
       const approvalSource = op.approvalSource
         ? t("Approval: {source}", {
-            source: op.approvalSource === "ai" ? t("auto") : op.approvalSource === "human" ? t("human") : op.approvalSource === "dsh-auto" ? t("DSH Auto") : op.approvalSource === "host" ? t("DSH host") : t("policy"),
+            source: op.approvalSource === "ai" ? t("auto") : op.approvalSource === "human" ? t("human") : op.approvalSource === "host" ? t("DSH host") : t("policy"),
           })
         : "";
       const autoReview = op.autoReviewDecision ? t("Auto review") + ": " + reviewDecisionLabel(op.autoReviewDecision, t) : "";
@@ -1666,7 +1664,6 @@ window.__ModuleLoader__.load({
           "div",
           { className: "dro-form-grid" },
           h("p", { className: "dro-help", style: { gridColumn: "1/-1", marginBottom: 0 } }, t("Human confirmation uses the DSH native approval prompt. The DSH session approval policy still applies: when it is never, operations requiring approval are rejected automatically. The timeout below cancels a pending request after that time.")),
-          h("p", { className: "dro-help", style: { gridColumn: "1/-1", marginBottom: 0 } }, t("When the DSH session permission preset is Auto, DSH's native Auto review handles authorization before the tool runs. Remote Ops skips its own automatic review, human confirmation and timeout in that session; read-only connection enforcement still applies.")),
           h(
             "div",
             { className: "dro-field full" },

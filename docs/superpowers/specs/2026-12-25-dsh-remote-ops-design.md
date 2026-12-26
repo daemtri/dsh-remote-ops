@@ -54,7 +54,7 @@
   - 人工确认调用 DSH `ctx.approval.request({ agent, toolName, callId, reason, displayReason, signal })`；DSH 原生授权卡片和 answerer 给出一次性的 `allowed-once | rejected | cancelled | unavailable`。插件不再保存待确认队列，也没有 `approve` HTTP 动作。
   - 只有 `allowed-once` 继续执行；拒绝、不可用、取消或超时均不执行并写入插件审计。宿主 `never` 策略会直接拒绝而不弹窗；插件超时和取消操作通过 `AbortSignal` 撤销请求。
   - 自动预审调用 DSH 默认模型，只能输出 `approve` 或 `confirm`；任何失败都升级人工，不替用户拒绝。
-  - DSH 负责是否询问、answerer 调度、原生授权交互和 DSH 会话审计；非 Auto 会话由插件保留连接审批范围、自动预审和插件超时，插件自动预审直接批准的操作不进入宿主人工询问。DSH 当前会话权限预设为 `auto` 时，原生 Auto review 在工具执行前接管，插件跳过自身自动预审、人工确认和超时，审计来源记为 `dsh-auto`；只读连接限制仍然优先。
+  - DSH 负责是否询问、answerer 调度、原生授权交互和 DSH 会话审计；插件保留连接审批范围、自动预审和插件超时。自动预审直接批准的操作不进入宿主人工询问。
 - 错误信息移除已知敏感值；审计摘要与命令脱敏；`s3_presign` 的 URL 在工具结果中原样返回，但审计摘要仍脱敏。
 
 ## 界面
@@ -76,7 +76,7 @@
 
 ## 实施后验证记录
 
-- `npm test`：37 个用例全部通过（含默认 AWS SDK 离线预签名测试、DB/Redis 连接阶段即超时/取消的回归、宿主原生授权结果映射与超时/取消测试、工具层 agent/callId 传递测试、Auto 预设委托与回退测试）。
+- `npm test`：33 个用例全部通过（含默认 AWS SDK 离线预签名测试、DB/Redis 连接阶段即超时/取消的回归、宿主原生授权结果映射与超时/取消测试、工具层 agent/callId 传递测试）。
 - 使用真实驱动对本地协议 mock 做冒烟：`ssh2` 完成 probe 与 exec（含非零退出码）；node-redis 完成 PING/GET/SET；AWS SDK v3 完成 list/stat/range-read/write/delete。MySQL/PostgreSQL 仅经注入工厂测试。
 - DSH 实机：`plugin_manager install_bundle` 安装本地目录并链接到 desktop profile；修复可选服务读取方式后重新组合，entry `include:remote-ops` 为 `active`；13 个工具出现在 Live Tool 列表；`remote_list_connections` 实机调用成功，并且已通过 SSH 对用户配置的一台测试服务器执行只读测试命令。界面根据用户反馈改为右侧栏：Client 的 `sidebar.right.pane.tab`（key `dsh-remote-ops`）和 `conversation.session.header.actions`（id `remote-ops`）注册为 active；旧 `sidebar.panellist`、`main` 和 `shell.overlay` 注册均已移除。
 - 视觉验证：本机 CUA 的 `getApp` 多次超时，Playwright 新会话被 DSH 登录页以 401 拒绝（未尝试读取或绕过用户凭据）。因此未取得面板截图，未验证真实页面的渲染、明暗主题与交互点击；已通过代码级 UI 审查（由独立 reviewer 子代理完成）检查。
